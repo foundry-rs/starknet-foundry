@@ -1,4 +1,4 @@
-use camino::Utf8PathBuf;
+use camino::{Utf8Path, Utf8PathBuf};
 use starknet_rust::signers::DerivationPath;
 use starknet_types_core::felt::Felt;
 
@@ -57,8 +57,8 @@ impl KeystoreSpec {
     }
 
     #[must_use]
-    pub fn path(&self) -> &Utf8PathBuf {
-        &self.path
+    pub fn path(&self) -> &Utf8Path {
+        self.path.as_path()
     }
 
     #[must_use]
