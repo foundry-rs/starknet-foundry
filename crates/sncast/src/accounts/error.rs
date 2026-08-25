@@ -6,6 +6,9 @@ pub enum AccountsError {
     #[error("{kind} cannot be empty")]
     EmptyIdentifier { kind: &'static str },
 
+    #[error("invalid account type `{account_type}`")]
+    InvalidAccountType { account_type: String },
+
     #[error("account is missing required field `{field}` for {operation}")]
     MissingField {
         field: &'static str,
