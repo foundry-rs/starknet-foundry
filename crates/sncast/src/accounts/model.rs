@@ -134,7 +134,7 @@ impl AccountRegistry {
 #[derive(Clone, Debug)]
 pub struct AccountRecord {
     pub public_key: Felt,
-    pub address: Option<Felt>,
+    pub address: Felt,
     pub salt: Option<Felt>,
     pub deployed: Option<bool>,
     pub class_hash: Option<Felt>,
@@ -144,14 +144,6 @@ pub struct AccountRecord {
 }
 
 impl AccountRecord {
-    pub fn as_connected(&self) -> Result<ConnectedAccountRecord<'_>, AccountsError> {
-        let address = required(self.address, "address", "connected account use")?;
-        Ok(ConnectedAccountRecord {
-            account: self,
-            address,
-        })
-    }
-
     pub fn as_deployable(&self) -> Result<DeployableAccountRecord<'_>, AccountsError> {
         Ok(DeployableAccountRecord {
             account: self,
@@ -159,24 +151,6 @@ impl AccountRecord {
             class_hash: required(self.class_hash, "class_hash", "account deployment")?,
             account_type: required(self.account_type, "type", "account deployment")?,
         })
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct ConnectedAccountRecord<'a> {
-    account: &'a AccountRecord,
-    address: Felt,
-}
-
-impl<'a> ConnectedAccountRecord<'a> {
-    #[must_use]
-    pub fn account(self) -> &'a AccountRecord {
-        self.account
-    }
-
-    #[must_use]
-    pub fn address(self) -> Felt {
-        self.address
     }
 }
 
@@ -220,15 +194,13 @@ fn required<T>(
 
 #[cfg(test)]
 mod tests {
-    use camino::Utf8PathBuf;
-
     use super::*;
-    use crate::signers::{KeystoreSpec, PrivateKeySpec};
+    use crate::signers::PrivateKeySpec;
 
     fn account() -> AccountRecord {
         AccountRecord {
             public_key: Felt::ONE,
-            address: Some(Felt::TWO),
+            address: Felt::TWO,
             salt: Some(Felt::THREE),
             deployed: Some(false),
             class_hash: Some(Felt::from(4_u8)),
@@ -260,22 +232,17 @@ mod tests {
     }
 
     #[test]
-    fn operation_views_validate_required_fields() {
+    fn deployable_view_validates_required_fields() {
         let account = account();
-        assert_eq!(account.as_connected().unwrap().address(), Felt::TWO);
         assert_eq!(account.as_deployable().unwrap().salt(), Felt::THREE);
 
         let incomplete = AccountRecord {
-            address: None,
-            signer: SignerSpec::Keystore(KeystoreSpec::new(Utf8PathBuf::from("key.json"), None)),
+            salt: None,
             ..account
         };
         assert!(matches!(
-            incomplete.as_connected(),
-            Err(AccountsError::MissingField {
-                field: "address",
-                ..
-            })
+            incomplete.as_deployable(),
+            Err(AccountsError::MissingField { field: "salt", .. })
         ));
     }
 }
