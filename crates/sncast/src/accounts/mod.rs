@@ -5,6 +5,5 @@ pub mod model;
 
 pub use error::AccountsError;
 pub use model::{
-    AccountName, AccountRecord, AccountRegistry, AccountType, ConnectedAccountRecord,
-    DeployableAccountRecord, NetworkName,
+    AccountName, AccountRecord, AccountRegistry, AccountType, DeployableAccountRecord, NetworkName,
 };
