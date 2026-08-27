@@ -1,3 +1,5 @@
+use std::fmt::{Display, Formatter};
+
 use camino::{Utf8Path, Utf8PathBuf};
 use starknet_rust::signers::DerivationPath;
 use starknet_types_core::felt::Felt;
@@ -7,6 +9,31 @@ pub enum SignerKind {
     PrivateKey,
     Keystore,
     Ledger,
+}
+
+impl Display for SignerKind {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::PrivateKey => formatter.write_str("private_key"),
+            Self::Keystore => formatter.write_str("keystore"),
+            Self::Ledger => formatter.write_str("ledger"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LocalWalletKind {
+    PrivateKey,
+    Keystore,
+}
+
+impl From<LocalWalletKind> for SignerKind {
+    fn from(kind: LocalWalletKind) -> Self {
+        match kind {
+            LocalWalletKind::PrivateKey => SignerKind::PrivateKey,
+            LocalWalletKind::Keystore => SignerKind::Keystore,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
