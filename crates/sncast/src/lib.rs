@@ -35,7 +35,6 @@ use starknet_rust::{
 use starknet_types_core::felt::Felt;
 use std::collections::HashMap;
 use std::fmt::Display;
-use std::thread::sleep;
 use std::time::Duration;
 use thiserror::Error;
 use url::Url;
@@ -496,9 +495,21 @@ pub async fn wait_for_tx(
 ) -> Result<String, WaitForTransactionError> {
     ui.inspect(|ui| ui.print_notification(format!("Transaction hash: {tx_hash:#x}")));
 
+    wait_for_tx_with(|| provider.get_transaction_status(tx_hash), wait_params, ui).await
+}
+
+async fn wait_for_tx_with(
+    mut get_status: impl AsyncFnMut() -> Result<
+        starknet_rust::core::types::TransactionStatus,
+        ProviderError,
+    >,
+    wait_params: ValidatedWaitParams,
+    ui: Option<&UI>,
+) -> Result<String, WaitForTransactionError> {
+    let retry_interval = Duration::from_secs(wait_params.get_retry_interval().get().into());
     let retries = wait_params.get_retries();
-    for i in (1..retries).rev() {
-        match provider.get_transaction_status(tx_hash).await {
+    for i in (0..retries).rev() {
+        match get_status().await {
             Ok(starknet_rust::core::types::TransactionStatus::PreConfirmed(
                 ExecutionResult::Reverted { reason },
             )) => {
@@ -553,16 +564,13 @@ pub async fn wait_for_tx(
                             .to_string(),
                     );
                 });
-                sleep(Duration::from_secs(
-                    wait_params.get_retry_interval().get().into(),
-                ));
             }
             Err(err) => return Err(WaitForTransactionError::ProviderError(err.into())),
         }
 
-        sleep(Duration::from_secs(
-            wait_params.get_retry_interval().get().into(),
-        ));
+        if i > 0 {
+            tokio::time::sleep(retry_interval).await;
+        }
     }
 
     Err(WaitForTransactionError::TimedOut)
@@ -652,8 +660,9 @@ mod tests {
 
     use crate::accounts::AccountRepository;
     use crate::{
-        AccountType, PartialWaitParams, extract_or_generate_salt,
-        get_account_record_from_repository, get_block_id, udc_uniqueness,
+        AccountType, PartialWaitParams, ValidatedWaitParams, WaitForTransactionError,
+        extract_or_generate_salt, get_account_record_from_repository, get_block_id, udc_uniqueness,
+        wait_for_tx_with,
     };
     use camino::Utf8PathBuf;
     use configuration::{Override, override_optional};
@@ -661,10 +670,13 @@ mod tests {
     use starknet_rust::core::types::{
         BlockId,
         BlockTag::{Latest, PreConfirmed},
-        Felt,
+        ExecutionResult, Felt, TransactionStatus,
     };
     use starknet_rust::core::utils::UdcUniqueSettings;
     use starknet_rust::core::utils::UdcUniqueness::{NotUnique, Unique};
+    use starknet_rust::providers::ProviderError;
+    use std::time::Duration;
+    use tokio::time::Instant;
 
     #[test]
     fn test_get_block_id() {
@@ -673,6 +685,79 @@ mod tests {
 
         assert_eq!(pending_block, BlockId::Tag(PreConfirmed));
         assert_eq!(latest_block, BlockId::Tag(Latest));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn test_wait_for_tx_rate_limited_waits_only_between_attempts() {
+        let start = Instant::now();
+        let mut query_times = Vec::new();
+
+        let result = wait_for_tx_with(
+            async || {
+                query_times.push(start.elapsed());
+                Err(ProviderError::RateLimited)
+            },
+            ValidatedWaitParams::new(NonZeroU8::new(2).unwrap(), NonZeroU16::new(4).unwrap())
+                .unwrap(),
+            None,
+        )
+        .await;
+
+        assert!(matches!(result, Err(WaitForTransactionError::TimedOut)));
+        assert_eq!(query_times, [Duration::ZERO, Duration::from_secs(2)]);
+        assert_eq!(start.elapsed(), Duration::from_secs(2));
+    }
+
+    #[test_case::test_case(1, 1, 1; "timeout equals retry interval")]
+    #[test_case::test_case(3, 9, 3; "pending transaction")]
+    #[test_case::test_case(5, 300, 60; "default wait parameters")]
+    #[tokio::test(start_paused = true)]
+    async fn test_wait_for_tx_pending(interval: u8, timeout: u16, expected_checks: u64) {
+        let start = Instant::now();
+        let mut query_times = Vec::new();
+        let params = ValidatedWaitParams::new(
+            NonZeroU8::new(interval).unwrap(),
+            NonZeroU16::new(timeout).unwrap(),
+        )
+        .unwrap();
+
+        let result = wait_for_tx_with(
+            async || {
+                query_times.push(start.elapsed());
+                Ok(TransactionStatus::Received)
+            },
+            params,
+            None,
+        )
+        .await;
+
+        assert!(matches!(result, Err(WaitForTransactionError::TimedOut)));
+        let expected_times: Vec<_> = (0..expected_checks)
+            .map(|i| Duration::from_secs(i * u64::from(interval)))
+            .collect();
+        assert_eq!(query_times, expected_times);
+        assert_eq!(start.elapsed(), *expected_times.last().unwrap());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn test_wait_for_tx_accepts_on_last_attempt() {
+        let start = Instant::now();
+        let mut responses = [
+            Err(ProviderError::RateLimited),
+            Ok(TransactionStatus::AcceptedOnL2(ExecutionResult::Succeeded)),
+        ]
+        .into_iter();
+
+        let result = wait_for_tx_with(
+            async || responses.next().unwrap(),
+            ValidatedWaitParams::new(NonZeroU8::new(2).unwrap(), NonZeroU16::new(4).unwrap())
+                .unwrap(),
+            None,
+        )
+        .await;
+
+        assert_eq!(result.unwrap(), "Transaction accepted");
+        assert_eq!(start.elapsed(), Duration::from_secs(2));
     }
 
     #[test]
