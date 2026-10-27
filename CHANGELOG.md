@@ -56,7 +56,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--verifier` flag for `sncast declare` to verify the contract after declaration. It can be combined with `--test-files` and `--confirm-verification` in the same way as in `sncast verify`
 - `get class` command to get the contract class definition associated with the given class hash or class address.
 - `get storage` command to get a value from contract's storage.
+<<<<<<< HEAD
 - `alias add` command to create aliases.
+=======
+- `sncast account delete --chain-id` for selecting the account's chain, including custom chains.
+- `account migrate` command to update the schema of the accounts file to latest version.
+>>>>>>> 300d4dc03 (Add `account migrate` command)
 
 #### Changed
 
