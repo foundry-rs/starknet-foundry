@@ -48,7 +48,7 @@ pub struct ClassIdentifier {
 }
 
 impl ClassIdentifier {
-    async fn get_class(
+    pub async fn get_class(
         &self,
         block_id: BlockId,
         provider: &JsonRpcClient<HttpTransport>,
