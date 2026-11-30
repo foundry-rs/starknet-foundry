@@ -1,8 +1,244 @@
 use std::io::Write;
 
-use anyhow::Result;
-use starknet_rust::core::types::contract::AbiEntry;
+use anyhow::{Context, Result};
+use indoc::writedoc;
+use starknet_rust::core::types::contract::{
+    AbiEntry, AbiEnum, AbiInterface, AbiStruct, StateMutability,
+};
+
+trait Declaration {
+    fn render(&self, writer: &mut impl Write, project_name: &str) -> Result<()>;
+}
+
+impl Declaration for AbiStruct {
+    fn render(&self, writer: &mut impl Write, project_name: &str) -> Result<()> {
+        writedoc!(
+            writer,
+            "
+        #[derive(Drop, Serde)]
+        pub struct {} {{
+    ",
+            strip_identifier(&self.name, project_name)
+        )
+        .context("failed to write struct header")?;
+
+        for member in &self.members {
+            writeln!(
+                writer,
+                "    pub {}: {},",
+                member.name,
+                strip_identifier(&member.r#type, project_name)
+            )
+            .with_context(|| format!("failed to write struct member {}", member.name))?;
+        }
+
+        writeln!(writer, "}}\n").context("failed to write struct footer")
+    }
+}
+
+impl Declaration for AbiEnum {
+    fn render(&self, writer: &mut impl Write, project_name: &str) -> Result<()> {
+        writedoc!(
+            writer,
+            "
+        #[derive(Drop, Serde)]
+        pub enum {} {{
+    ",
+            strip_identifier(&self.name, project_name)
+        )
+        .context("failed to write enum header")?;
+
+        for variant in &self.variants {
+            let result = match variant.r#type.as_str() {
+                "()" => writeln!(writer, "    {},", variant.name),
+                variant_type => writeln!(
+                    writer,
+                    "    {}: {},",
+                    variant.name,
+                    strip_identifier(variant_type, project_name)
+                ),
+            };
+
+            result.with_context(|| format!("failed to write enum variant {}", variant.name))?;
+        }
+
+        writeln!(writer, "}}\n").context("failed to enum struct footer")
+    }
+}
+
+impl Declaration for AbiInterface {
+    fn render(&self, writer: &mut impl Write, project_name: &str) -> Result<()> {
+        writedoc!(
+            writer,
+            "
+            #[starknet::interface]
+            pub trait {}<T> {{
+        ",
+            strip_identifier(&self.name, project_name)
+        )
+        .context("failed to write interface header")?;
+
+        let methods = self.items.iter().filter_map(|entry| match entry {
+            AbiEntry::Function(abi_function) => Some(abi_function),
+            _ => None,
+        });
+
+        for method in methods {
+            write!(writer, "    fn {}(", method.name).with_context(|| {
+                format!(
+                    "failed to write interface method {} declaration",
+                    method.name
+                )
+            })?;
+
+            match method.state_mutability {
+                StateMutability::External => write!(writer, "ref self: T"),
+                StateMutability::View => write!(writer, "self: @T"),
+            }
+            .with_context(|| format!("failed to write interface method {} state", method.name))?;
+
+            for arg in &method.inputs {
+                write!(
+                    writer,
+                    ", {}: {}",
+                    arg.name,
+                    strip_identifier(&arg.r#type, project_name)
+                )
+                .with_context(|| {
+                    format!(
+                        "failed to write interface method {} arg {}",
+                        method.name, arg.name
+                    )
+                })?;
+            }
+
+            if let Some(output) = method.outputs.first() {
+                writeln!(
+                    writer,
+                    ") -> {};",
+                    strip_identifier(&output.r#type, project_name)
+                )
+            } else {
+                writeln!(writer, ");")
+            }
+            .with_context(|| format!("failed to write interface method {} output", method.name))?;
+        }
+
+        writeln!(writer, "}}\n").context("failed to write interface footer")
+    }
+}
 
 pub fn render_interface(writer: &mut impl Write, abi: &[AbiEntry]) -> Result<()> {
+    dbg!(abi);
+    let project_name = get_project_name(abi).context("cannot infer project name")?;
+    dbg!(project_name);
+
+    for decl in get_declarations(abi, project_name) {
+        match decl {
+            AbiEntry::Struct(abi_struct) => abi_struct.render(writer, project_name)?,
+            AbiEntry::Enum(abi_enum) => abi_enum.render(writer, project_name)?,
+            AbiEntry::Interface(abi_interface) => abi_interface.render(writer, project_name)?,
+            _ => unreachable!("should be filtered by get_types"),
+        }
+    }
     Ok(())
+}
+
+fn get_project_name(abi: &[AbiEntry]) -> Option<&str> {
+    let AbiEntry::Interface(interface) =
+        abi.iter().find(|a| matches!(a, AbiEntry::Interface(_)))?
+    else {
+        unreachable!("Matched to Interface");
+    };
+
+    let mut parts = interface.name.split("::");
+
+    let workspace_name_len = parts.next()?.len() + 2;
+
+    (interface.name.len() >= workspace_name_len).then_some(&interface.name[..workspace_name_len])
+}
+
+fn get_declarations<'a>(
+    abi: &'a [AbiEntry],
+    project_name: &'a str,
+) -> impl Iterator<Item = &'a AbiEntry> {
+    abi.iter().filter(move |entry| match entry {
+        AbiEntry::Struct(abi_struct) => abi_struct.name.starts_with(project_name),
+        AbiEntry::Enum(abi_enum) => abi_enum.name.starts_with(project_name),
+        AbiEntry::Interface(abi_interface) => abi_interface.name.starts_with(project_name),
+        _ => false,
+    })
+}
+
+fn strip_identifier<'a>(identifier: &'a str, project_name: &str) -> &'a str {
+    if let Some(identifier) = identifier.strip_prefix(project_name) {
+        return identifier;
+    }
+
+    if identifier.starts_with("core::")
+        && let Some(identifier) = identifier.split("::").last()
+    {
+        return identifier;
+    }
+
+    identifier
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use indoc::indoc;
+    use test_case::test_case;
+
+    #[test]
+    fn generates_interface() {
+        let abi_src = r#"[{"type":"impl","name":"FooBarImpl","interface_name":"generate_interface::IFooBar"},{"type":"struct","name":"core::byte_array::ByteArray","members":[{"name":"data","type":"core::array::Array::<core::bytes_31::bytes31>"},{"name":"pending_word","type":"core::felt252"},{"name":"pending_word_len","type":"core::internal::bounded_int::BoundedInt::<0, 30>"}]},{"type":"enum","name":"generate_interface::Element","variants":[{"name":"Fire","type":"()"},{"name":"Water","type":"()"},{"name":"Grass","type":"()"}]},{"type":"struct","name":"generate_interface::Pokemon","members":[{"name":"name","type":"core::byte_array::ByteArray"},{"name":"element","type":"generate_interface::Element"},{"name":"likes","type":"core::felt252"}]},{"type":"enum","name":"core::option::Option::<generate_interface::Pokemon>","variants":[{"name":"Some","type":"generate_interface::Pokemon"},{"name":"None","type":"()"}]},{"type":"struct","name":"core::integer::u256","members":[{"name":"low","type":"core::integer::u128"},{"name":"high","type":"core::integer::u128"}]},{"type":"interface","name":"generate_interface::IFooBar","items":[{"type":"function","name":"like","inputs":[{"name":"name","type":"core::byte_array::ByteArray"}],"outputs":[],"state_mutability":"external"},{"type":"function","name":"create_pokemon","inputs":[{"name":"name","type":"core::byte_array::ByteArray"},{"name":"element","type":"generate_interface::Element"}],"outputs":[],"state_mutability":"external"},{"type":"function","name":"all","inputs":[],"outputs":[{"type":"core::array::Array::<generate_interface::Pokemon>"}],"state_mutability":"view"},{"type":"function","name":"pokemon","inputs":[{"name":"name","type":"core::byte_array::ByteArray"}],"outputs":[{"type":"core::option::Option::<generate_interface::Pokemon>"}],"state_mutability":"view"},{"type":"function","name":"liked","inputs":[{"name":"who","type":"core::starknet::contract_address::ContractAddress"}],"outputs":[{"type":"core::array::Array::<generate_interface::Pokemon>"}],"state_mutability":"view"},{"type":"function","name":"balance","inputs":[{"name":"who","type":"core::starknet::contract_address::ContractAddress"}],"outputs":[{"type":"core::integer::u256"}],"state_mutability":"view"},{"type":"function","name":"upgrade","inputs":[{"name":"impl_hash","type":"core::starknet::class_hash::ClassHash"}],"outputs":[],"state_mutability":"external"},{"type":"function","name":"version","inputs":[],"outputs":[{"type":"core::integer::u8"}],"state_mutability":"view"}]},{"type":"event","name":"generate_interface::FooBar::Event","kind":"enum","variants":[]}]"#;
+        let abi: Vec<AbiEntry> = serde_json::from_str(abi_src).unwrap();
+
+        let mut result = Vec::new();
+
+        render_interface(&mut result, &abi).unwrap();
+
+        assert_eq!(
+            String::from_utf8(result).unwrap(),
+            indoc! {"
+            #[derive(Drop, Serde)]
+            pub enum Element {
+                Fire,
+                Water,
+                Grass,
+            }
+
+            #[derive(Drop, Serde)]
+            pub struct Pokemon {
+                pub name: ByteArray,
+                pub element: Element,
+                pub likes: felt252,
+            }
+
+            #[starknet::interface]
+            pub trait IFooBar<T> {
+                fn like(ref self: T, name: ByteArray);
+                fn create_pokemon(ref self: T, name: ByteArray, element: Element);
+                fn all(self: @T) -> Array<Pokemon>;
+                fn pokemon(self: @T, name: ByteArray) -> Option<Pokemon>;
+                fn liked(self: @T, who: ContractAddress) -> Array<Pokemon>;
+                fn balance(self: @T, who: ContractAddress) -> u256;
+                fn upgrade(ref self: T, impl_hash: ClassHash);
+                fn version(self: @T) -> u8;
+            }
+            "}
+        );
+    }
+
+    #[test_case("foo::Bar", "Bar")]
+    #[test_case("core::array::Array::<foo::Bar>", "Array<Bar>")]
+    #[test_case("core::option::Option::<foo::Bar>", "Option<Bar>")]
+    #[test_case(
+        "core::array::Array::<core::option::Option::<foo::Bar>>",
+        "Array<Option<Bar>>"
+    )]
+    fn strip_identifier_test(identifier: &str, expected: &str) {
+        assert_eq!(strip_identifier(identifier, "foo"), expected);
+    }
 }
