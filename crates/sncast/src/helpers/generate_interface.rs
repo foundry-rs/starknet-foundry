@@ -2,6 +2,7 @@ use std::{borrow::Cow, io::Write, sync::LazyLock};
 
 use anyhow::{Context, Result};
 use indoc::writedoc;
+use itertools::Itertools;
 use regex::Regex;
 use starknet_rust::core::types::contract::{
     AbiEntry, AbiEnum, AbiInterface, AbiStruct, StateMutability,
@@ -172,18 +173,47 @@ fn get_declarations<'a>(
 static GENERIC_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(.+?)::<(.*)>$").expect("regex should compile"));
 
+fn comma_separated(identifier: &str) -> impl Iterator<Item = &str> {
+    let mut depth = 0usize;
+
+    identifier.split(move |character| {
+        match character {
+            '(' | '<' => depth += 1,
+            ')' | '>' => depth = depth.saturating_sub(1),
+            ',' => return depth == 0,
+            _ => {}
+        }
+
+        false
+    })
+}
+
 fn strip_identifier<'a>(identifier: &'a str, project_name: &str) -> Cow<'a, str> {
+    // User defined types
     if let Some(identifier) = identifier.strip_prefix(project_name) {
         return Cow::Borrowed(identifier);
     }
 
+    // Tuples
+    if let Some(tuple) = identifier.strip_circumfix('(', ')') {
+        let elements = comma_separated(tuple)
+            .map(|e| strip_identifier(e.trim(), project_name))
+            .join(", ");
+
+        return Cow::Owned(format!("({elements})"));
+    }
+
+    // Generics
     if let Some(captures) = GENERIC_REGEX.captures(identifier) {
         let wrapper = strip_identifier(&captures[1], project_name);
-        let generic = strip_identifier(&captures[2], project_name);
+        let generic = comma_separated(&captures[2])
+            .map(|g| strip_identifier(g.trim(), project_name))
+            .join(", ");
 
         return Cow::Owned(format!("{wrapper}<{generic}>"));
     }
 
+    // Core types
     let Some(identifier_parts) = identifier.rsplit_once("::") else {
         return Cow::Borrowed(identifier);
     };
@@ -285,6 +315,16 @@ mod tests {
         "core::dict::Felt252Dict::<core::felt252>",
         "core::dict::Felt252Dict<felt252>"
     )]
+    #[test_case(
+        "core::result::Result::<foo::Bar, core::felt252>",
+        "Result<Bar, felt252>"
+    )]
+    #[test_case(
+        "core::result::Result::<core::result::Result::<foo::Bar, core::felt252>, core::felt252>",
+        "Result<Result<Bar, felt252>, felt252>"
+    )]
+    #[test_case("(foo::Bar, core::felt252)", "(Bar, felt252)")]
+    #[test_case("(foo::Bar, (foo::Baz, core::felt252))", "(Bar, (Baz, felt252))")]
     fn strip_identifier_test(identifier: &str, expected: &str) {
         assert_eq!(strip_identifier(identifier, "foo::"), expected);
     }
