@@ -1,7 +1,8 @@
-use std::io::Write;
+use std::{borrow::Cow, io::Write, sync::LazyLock};
 
 use anyhow::{Context, Result};
 use indoc::writedoc;
+use regex::Regex;
 use starknet_rust::core::types::contract::{
     AbiEntry, AbiEnum, AbiInterface, AbiStruct, StateMutability,
 };
@@ -170,18 +171,29 @@ fn get_declarations<'a>(
     })
 }
 
-fn strip_identifier<'a>(identifier: &'a str, project_name: &str) -> &'a str {
+static GENERIC_REGEX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(.+?)::<(.*)>$").expect("regex should compile"));
+
+fn strip_identifier<'a>(identifier: &'a str, project_name: &str) -> Cow<'a, str> {
     if let Some(identifier) = identifier.strip_prefix(project_name) {
-        return identifier;
+        return Cow::Borrowed(identifier);
     }
 
+    if let Some(captures) = GENERIC_REGEX.captures(identifier) {
+        let wrapper = strip_identifier(&captures[1], project_name);
+        let generic = strip_identifier(&captures[2], project_name);
+
+        return Cow::Owned(format!("{wrapper}<{generic}>"));
+    }
+
+    // FIXME: some types starting with `core::` are not in default namespace
     if identifier.starts_with("core::")
         && let Some(identifier) = identifier.split("::").last()
     {
-        return identifier;
+        return Cow::Borrowed(identifier);
     }
 
-    identifier
+    Cow::Borrowed(identifier)
 }
 
 #[cfg(test)]
@@ -239,6 +251,6 @@ mod tests {
         "Array<Option<Bar>>"
     )]
     fn strip_identifier_test(identifier: &str, expected: &str) {
-        assert_eq!(strip_identifier(identifier, "foo"), expected);
+        assert_eq!(strip_identifier(identifier, "foo::"), expected);
     }
 }
