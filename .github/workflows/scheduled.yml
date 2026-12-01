@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: asdf-vm/actions/setup@v4.0.1
+      - uses: asdf-vm/actions/setup@v3.0.2
       - run: |
           asdf plugin add scarb
           asdf install scarb latest
@@ -130,12 +130,12 @@ jobs:
           devnet_version=$(grep starknet-devnet .tool-versions | cut -d " " -f 2)
           echo "Devnet version: $devnet_version"
           echo "version=$devnet_version" >> "$GITHUB_OUTPUT"
-      - uses: asdf-vm/actions/install@v4.0.1
+      - uses: asdf-vm/actions/install@v3.0.2
         with:
           tool_versions: |
             starknet-devnet ${{ steps.get-devnet-version.outputs.version }}
 
-      - uses: taiki-e/install-action@v2.90.3
+      - uses: taiki-e/install-action@v2.90.11
         with:
           tool: nextest@0.9.98
 
@@ -152,7 +152,7 @@ jobs:
 
       - name: Get version from Cargo.toml
         id: lookupVersion
-        uses: mikefarah/yq@v4.54.1
+        uses: mikefarah/yq@v4.54.3
         with:
           cmd: yq -oy '.workspace.package.version' 'Cargo.toml'
 
@@ -221,7 +221,7 @@ jobs:
     needs: [ create-nightly-release, test-forge-unit-and-integration, test-forge-e2e, test-cast , build-plugin-binaries, build-binaries, publish-plugin, publish-std, test-binary ]
     steps:
       - name: Notify that the workflow has failed
-        uses: slackapi/slack-github-action@v4.0.0
+        uses: slackapi/slack-github-action@v4.1.0
         with:
           webhook: ${{ secrets.SLACK_SCHEDULED_TESTS_FAILURE_WEBHOOK_URL }}
           webhook-type: webhook-trigger
