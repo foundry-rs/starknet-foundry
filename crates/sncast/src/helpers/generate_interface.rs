@@ -130,9 +130,7 @@ impl Declaration for AbiInterface {
 }
 
 pub fn render_interface(writer: &mut impl Write, abi: &[AbiEntry]) -> Result<()> {
-    dbg!(abi);
     let project_name = get_project_name(abi).context("cannot infer project name")?;
-    dbg!(project_name);
 
     for decl in get_declarations(abi, project_name) {
         match decl {
@@ -186,12 +184,39 @@ fn strip_identifier<'a>(identifier: &'a str, project_name: &str) -> Cow<'a, str>
         return Cow::Owned(format!("{wrapper}<{generic}>"));
     }
 
-    // FIXME: some types starting with `core::` are not in default namespace
-    if identifier.starts_with("core::")
-        && let Some(identifier) = identifier.split("::").last()
-    {
+    let Some(identifier_parts) = identifier.rsplit_once("::") else {
         return Cow::Borrowed(identifier);
-    }
+    };
+
+    let identifier = match identifier_parts {
+        // Types in the Cairo 2024_07 prelude.
+        ("core", name @ ("bool" | "felt252" | "usize"))
+        | ("core::array", name @ ("Array" | "Span"))
+        | ("core::box", name @ "Box")
+        | ("core::byte_array", name @ "ByteArray")
+        | ("core::bytes_31", name @ "bytes31")
+        | (
+            "core::integer",
+            name @ ("i8" | "i16" | "i32" | "i64" | "i128" | "u8" | "u16" | "u32" | "u64" | "u128"
+            | "u256"),
+        )
+        | ("core::nullable", name @ "Nullable")
+        | ("core::option", name @ "Option")
+        | ("core::panics", name @ ("Panic" | "PanicResult"))
+        | ("core::result", name @ "Result")
+        | ("core::starknet", name @ "System")
+        | ("core::zeroable", name @ "NonZero") => name,
+        // Public re-exports from the Starknet module.
+        ("core::starknet::contract_address", "ContractAddress") => "starknet::ContractAddress",
+        ("core::starknet::class_hash", "ClassHash") => "starknet::ClassHash",
+        ("core::starknet::eth_address", "EthAddress") => "starknet::EthAddress",
+        ("core::starknet::storage_access", "StorageAddress") => "starknet::StorageAddress",
+        ("core::starknet::info", "BlockInfo") => "starknet::BlockInfo",
+        ("core::starknet::info::v3", "ExecutionInfo") => "starknet::ExecutionInfo",
+        ("core::starknet::info::v3", "TxInfo") => "starknet::TxInfo",
+        ("core::starknet::info::v2", "ResourceBounds") => "starknet::ResourcesBounds",
+        _ => identifier,
+    };
 
     Cow::Borrowed(identifier)
 }
@@ -234,11 +259,12 @@ mod tests {
                 fn create_pokemon(ref self: T, name: ByteArray, element: Element);
                 fn all(self: @T) -> Array<Pokemon>;
                 fn pokemon(self: @T, name: ByteArray) -> Option<Pokemon>;
-                fn liked(self: @T, who: ContractAddress) -> Array<Pokemon>;
-                fn balance(self: @T, who: ContractAddress) -> u256;
-                fn upgrade(ref self: T, impl_hash: ClassHash);
+                fn liked(self: @T, who: starknet::ContractAddress) -> Array<Pokemon>;
+                fn balance(self: @T, who: starknet::ContractAddress) -> u256;
+                fn upgrade(ref self: T, impl_hash: starknet::ClassHash);
                 fn version(self: @T) -> u8;
             }
+
             "}
         );
     }
@@ -249,6 +275,15 @@ mod tests {
     #[test_case(
         "core::array::Array::<core::option::Option::<foo::Bar>>",
         "Array<Option<Bar>>"
+    )]
+    #[test_case(
+        "core::array::Array::<core::starknet::eth_address::EthAddress>",
+        "Array<starknet::EthAddress>"
+    )]
+    #[test_case("core::starknet::System", "System")]
+    #[test_case(
+        "core::dict::Felt252Dict::<core::felt252>",
+        "core::dict::Felt252Dict<felt252>"
     )]
     fn strip_identifier_test(identifier: &str, expected: &str) {
         assert_eq!(strip_identifier(identifier, "foo::"), expected);
