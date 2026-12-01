@@ -5,7 +5,7 @@ use indoc::writedoc;
 use itertools::Itertools;
 use regex::Regex;
 use starknet_rust::core::types::contract::{
-    AbiEntry, AbiEnum, AbiInterface, AbiStruct, StateMutability,
+    AbiEntry, AbiEnum, AbiEvent, AbiInterface, AbiStruct, StateMutability, TypedAbiEvent,
 };
 
 trait Declaration {
@@ -145,17 +145,17 @@ pub fn render_interface(writer: &mut impl Write, abi: &[AbiEntry]) -> Result<()>
 }
 
 fn get_project_name(abi: &[AbiEntry]) -> Option<&str> {
-    let AbiEntry::Interface(interface) =
-        abi.iter().find(|a| matches!(a, AbiEntry::Interface(_)))?
-    else {
-        unreachable!("Matched to Interface");
-    };
+    let event_name = abi.iter().rev().find_map(|entry| match entry {
+        AbiEntry::Event(AbiEvent::Typed(TypedAbiEvent::Enum(event)))
+            if event.name.ends_with("::Event") =>
+        {
+            Some(event.name.as_str())
+        }
+        _ => None,
+    })?;
 
-    let mut parts = interface.name.split("::");
-
-    let workspace_name_len = parts.next()?.len() + 2;
-
-    (interface.name.len() >= workspace_name_len).then_some(&interface.name[..workspace_name_len])
+    let (name, _) = event_name.split_once("::")?;
+    (!name.is_empty()).then_some(&event_name[..name.len() + 2])
 }
 
 fn get_declarations<'a>(
