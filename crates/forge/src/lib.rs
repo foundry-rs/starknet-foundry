@@ -39,8 +39,8 @@ mod warn;
 pub const CAIRO_EDITION: &str = "2024_07";
 
 const MINIMAL_SCARB_VERSION: Version = Version::new(2, 13, 1);
-const MINIMAL_RECOMMENDED_SCARB_VERSION: Version = Version::new(2, 19, 6);
-const MAXIMAL_RECOMMENDED_SCARB_VERSION: Version = Version::new(2, 21, 0);
+const MINIMAL_RECOMMENDED_SCARB_VERSION: Version = Version::new(2, 20, 1);
+const MAXIMAL_RECOMMENDED_SCARB_VERSION: Version = Version::new(2, 22, 0);
 const MINIMAL_USC_VERSION: Version = Version::new(2, 10, 0);
 const MINIMAL_SNFORGE_STD_VERSION: Version = Version::new(0, 50, 0);
 
@@ -343,7 +343,7 @@ pub fn main_execution(ui: Arc<UI>) -> Result<ExitStatus> {
             Ok(ExitStatus::Success)
         }
         ForgeSubcommand::Completions(completions) => {
-            generate_completions(completions.shell, &mut Cli::command())?;
+            let _ = generate_completions(completions.shell, &mut Cli::command())?;
             Ok(ExitStatus::Success)
         }
         ForgeSubcommand::OptimizeInlining { args } => {
@@ -412,3 +412,6 @@ fn resolve_thread_count(max_threads: Option<NonZeroUsize>, ui: &UI) -> usize {
         }
     }
 }
+
+// Suppress unused dependency warning
+use openssl as _;

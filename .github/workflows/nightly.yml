@@ -25,7 +25,7 @@ jobs:
       nightly_version: ${{ steps.version.outputs.nightly_version }}
       nightly_branch: ${{ steps.version.outputs.nightly_branch }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       - name: Configure Git for committing
         run: |
@@ -50,7 +50,7 @@ jobs:
           echo "nightly_version=$NIGHTLY_VERSION" >> $GITHUB_OUTPUT
           echo "nightly_branch=$NIGHTLY_BRANCH" >> $GITHUB_OUTPUT
 
-      - uses: software-mansion/setup-scarb@v1
+      - uses: software-mansion/setup-scarb@v1.6.2
         with:
           cache: false
 
@@ -128,7 +128,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.SNFOUNDRY_NIGHTLIES_CONTENTS_WRITE }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ needs.prepare.outputs.nightly_branch }}
 
@@ -138,7 +138,7 @@ jobs:
           git archive "--prefix=starknet-foundry-${{ needs.prepare.outputs.nightly_tag }}/" -o "starknet-foundry-${{ needs.prepare.outputs.nightly_tag }}.tar.gz" HEAD
 
       - name: Download artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v8.0.2
         with:
           path: artifacts-dl
 
@@ -148,12 +148,14 @@ jobs:
           mv artifacts-dl/build-*/starknet-foundry-* artifacts/
           ls -lh artifacts/
 
-      - name: Create GitHub release
+      # The release is created as a draft and published only after all assets are uploaded,
+      # so nothing observing `release: published` (e.g. Maat) sees a release with missing assets.
+      - name: Create GitHub release draft
         run: |
           gh release create \
             "${{ needs.prepare.outputs.nightly_tag }}" \
             --repo software-mansion-labs/starknet-foundry-nightlies \
-            --latest \
+            --draft \
             --title "${{ needs.prepare.outputs.nightly_tag }}" \
             --notes-file NIGHTLY_RELEASE_NOTES.md
 
@@ -191,12 +193,36 @@ jobs:
               --repo software-mansion-labs/starknet-foundry-nightlies
           done
 
+      - name: Publish GitHub release
+        run: |
+          gh release edit \
+            "${{ needs.prepare.outputs.nightly_tag }}" \
+            --repo software-mansion-labs/starknet-foundry-nightlies \
+            --draft=false \
+            --latest
+
+      # Do not leave a dangling draft release behind if uploading or publishing failed.
+      # Only drafts are deleted, so a rerun can never remove an already published release.
+      - name: Delete draft release on failure
+        if: failure()
+        run: |
+          is_draft=$(gh release view "${{ needs.prepare.outputs.nightly_tag }}" \
+            --repo software-mansion-labs/starknet-foundry-nightlies \
+            --json isDraft --jq .isDraft 2>/dev/null || echo "missing")
+          if [[ "$is_draft" == "true" ]]; then
+            gh release delete "${{ needs.prepare.outputs.nightly_tag }}" \
+              --repo software-mansion-labs/starknet-foundry-nightlies \
+              --yes
+          else
+            echo "Release ${{ needs.prepare.outputs.nightly_tag }} is not a draft (${is_draft}), not deleting."
+          fi
+
   cleanup:
     runs-on: ubuntu-latest
     if: always() && needs.prepare.result == 'success'
     needs: [ prepare, create-release ]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - name: Delete nightly branch
         run: |
           git push origin -d ${{ needs.prepare.outputs.nightly_branch }}

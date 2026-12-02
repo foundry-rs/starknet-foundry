@@ -12,7 +12,7 @@ use crate::starknet_commands::{
     declare::Declare, deploy::Deploy, invoke::Invoke, multicall::Multicall,
     show_config::ShowConfig,
 };
-use crate::starknet_commands::{get, multicall};
+use crate::starknet_commands::{alias, get, multicall};
 use anyhow::{Context, Result, anyhow, bail};
 use camino::Utf8PathBuf;
 use clap::{ArgMatches, CommandFactory, FromArgMatches, Parser, Subcommand};
@@ -20,6 +20,7 @@ use configuration::{Override, find_config_file};
 use conversions::IntoConv;
 use data_transformer::transform;
 use foundry_ui::OutputFormat;
+use foundry_ui::UI;
 use mimalloc::MiMalloc;
 use shared::auto_completions::{Completions, generate_completions};
 use sncast::helpers::artifacts::resolve_contract_artifacts;
@@ -40,7 +41,7 @@ use sncast::response::deploy::{DeployResponse, DeployResponseWithDeclare};
 use sncast::response::errors::{ResponseError, handle_starknet_command_error};
 use sncast::response::explorer_link::block_explorer_link_if_allowed;
 use sncast::response::transformed_call::transform_response;
-use sncast::response::ui::UI;
+use sncast::response::ui::UIExt;
 use sncast::{
     PartialWaitParams, WaitForTx, get_account, get_block_id, get_class_hash_by_address,
     get_contract_class, with_account,
@@ -293,7 +294,7 @@ fn main() -> ExitCode {
     match run(cli, &ui) {
         Ok(code) => code,
         Err(err) => {
-            ui.print_error(
+            ui.print_command_error(
                 &command_name,
                 ResponseError::from_anyhow(command_name.clone(), &err),
             );
@@ -423,8 +424,7 @@ async fn run_async_command(mut cli: Cli, config: CastConfig, ui: &UI) -> Result<
                         json: cli.json,
                         profile: config.scarb_profile.clone(),
                     },
-                    // TODO(#3959) Remove `base_ui`
-                    ui.base_ui(),
+                    ui,
                 )
                 .context("Failed to build contract")?;
 
@@ -680,7 +680,7 @@ async fn run_async_command(mut cli: Cli, config: CastConfig, ui: &UI) -> Result<
 
         Commands::Account(account) => account::account(account, config, ui, wait_config).await,
 
-        Commands::Alias(alias) => starknet_commands::alias::alias(&alias, &config, ui),
+        Commands::Alias(alias) => alias::alias(alias, &config, ui),
 
         Commands::ShowConfig(show) => {
             let provider = match show.rpc.get_provider(&config, ui).await {
@@ -786,15 +786,20 @@ fn get_cast_config(cli: &Cli, ui: &UI) -> Result<CastConfig> {
         .override_with(local_profile.unwrap_or_default())
         .override_with(cli_config);
 
-    CastConfig::try_from(partial_config).with_context(|| {
-        indoc::formatdoc! {"
+    CastConfig::try_from(partial_config)
+        .map(|config| CastConfig {
+            profile: cli.profile.clone(),
+            ..config
+        })
+        .with_context(|| {
+            indoc::formatdoc! {"
             Unable to combine configs. Fix conflicts between config sources and try again.
             Sources:
             - CLI flags
             - Local config: {local}
             - Global config: {global}",
-            local = local_path.as_ref().map_or("missing", |p| p.as_str()),
-            global = global_path.as_ref().map_or("missing", |p| p.as_str()),
-        }
-    })
+                local = local_path.as_ref().map_or("missing", |p| p.as_str()),
+                global = global_path.as_ref().map_or("missing", |p| p.as_str()),
+            }
+        })
 }

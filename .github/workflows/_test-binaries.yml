@@ -28,12 +28,12 @@ jobs:
             os: macos-latest
 
           - target: x86_64-apple-darwin
-            # Target macos-latest uses Mac with ARM, macos-14-large is still on Intel
-            os: macos-14-large
+            # macos-latest uses ARM; test x86_64 binaries on Intel.
+            os: macos-26-intel
 
     steps:
-      - uses: actions/checkout@v7
-      - uses: software-mansion/setup-scarb@v1
+      - uses: actions/checkout@v7.0.1
+      - uses: software-mansion/setup-scarb@v1.6.2
         with:
           cache: false
 
@@ -42,7 +42,7 @@ jobs:
           rustup target add ${{ matrix.target }}
 
       - name: Download artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v8.0.2
         with:
           path: artifacts-dl
 
@@ -65,7 +65,7 @@ jobs:
           tar xzvf ${{ env.ARTIFACTS_PATH }}
 
       - name: Install universal-sierra-compiler
-        uses: software-mansion/setup-universal-sierra-compiler@v1
+        uses: software-mansion/setup-universal-sierra-compiler@v1.0.1
 
       - name: Smoke test
         shell: bash

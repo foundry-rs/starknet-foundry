@@ -2,12 +2,12 @@ use super::block_explorer;
 use super::felt::felt_from_string;
 use crate::helpers::constants::DEFAULT_ACCOUNTS_FILE;
 use crate::helpers::fee::FeeParams;
-use crate::response::ui::UI;
+use crate::response::ui::UIExt;
 use crate::{Network, PartialWaitParams, ValidatedWaitParams};
 use anyhow::{Context, Result};
 use camino::Utf8PathBuf;
 use configuration::{Config, Override, load_config, override_optional};
-use foundry_ui::components::warning::WarningMessage;
+use foundry_ui::UI;
 use indoc::formatdoc;
 use serde::de::IntoDeserializer;
 use serde::{Deserialize, Serialize};
@@ -146,6 +146,7 @@ pub struct CastConfig {
     pub scarb_profile: String,
     pub aliases: AliasesConfig,
     pub fee_params: FeeParams,
+    pub profile: Option<String>,
 }
 
 impl CastConfig {
@@ -171,6 +172,7 @@ impl Default for CastConfig {
             scarb_profile: "release".to_string(),
             aliases: AliasesConfig::default(),
             fee_params: FeeParams::default(),
+            profile: None,
         }
     }
 }
@@ -316,10 +318,10 @@ pub fn warn_unknown_keys(configs: &[&MaybeConfig], ui: &UI) {
         .collect::<Vec<_>>()
         .join(", ");
 
-    ui.print_warning(WarningMessage::new(formatdoc! {"
+    ui.print_warning(formatdoc! {"
         unknown config key(s) {keys:?} ignored (incorrect key, or may require newer/older sncast).
         Affected config(s): {affected}"
-    }));
+    });
 }
 
 impl Override for PartialCastConfig {
@@ -433,6 +435,7 @@ impl TryFrom<PartialCastConfig> for CastConfig {
             scarb_profile: p.scarb_profile.unwrap_or(d.scarb_profile),
             aliases: p.aliases.unwrap_or_default(),
             fee_params: p.fee_params.unwrap_or_default(),
+            profile: None,
         };
         config.validate()?;
         Ok(config)
