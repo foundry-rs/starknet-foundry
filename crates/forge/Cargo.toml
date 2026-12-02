@@ -67,6 +67,8 @@ plotters.workspace = true
 create-output-dir.workspace = true
 mimalloc.workspace = true
 
+salsa-macro-rules = "=0.28.2"
+
 [[bin]]
 name = "snforge"
 path = "src/main.rs"
