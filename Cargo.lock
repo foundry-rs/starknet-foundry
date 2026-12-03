@@ -3615,6 +3615,7 @@ dependencies = [
  "rayon",
  "regex",
  "runtime",
+ "salsa-macro-rules",
  "scarb-api",
  "scarb-metadata",
  "scarb-ui",
