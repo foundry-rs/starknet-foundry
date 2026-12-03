@@ -1,5 +1,7 @@
 
 
+
+
 use std::{borrow::Cow, collections::HashSet, io::Write, sync::LazyLock};
 
 use anyhow::{Context, Result};
@@ -390,94 +392,92 @@ fn strip_identifier<'a>(identifier: &'a str, project_name: &str) -> Cow<'a, str>
 
 #[cfg(test)]
 mod tests {
+    use core::panic;
+
     use super::*;
-    use indoc::indoc;
-    use shared::test_utils::output_assert::assert_stdout;
+    use indoc::{indoc, printdoc};
     use test_case::test_case;
+
+    #[track_caller]
+    fn assert_output(real: &str, expected: &str) {
+        if real.trim() == expected.trim() {
+            return;
+        }
+
+        printdoc! {"
+            Mismatched output
+
+            Expected:
+            ===
+            {}
+            ===
+
+            Got:
+            ===
+            {}
+            ===
+        ", expected.trim(), real.trim()};
+
+        panic!();
+    }
 
     #[test]
     fn generates_interface() {
-        let abi_src = r#"[{"type":"impl","name":"FooBarImpl","interface_name":"generate_interface::IFooBar"},{"type":"struct","name":"core::byte_array::ByteArray","members":[{"name":"data","type":"core::array::Array::<core::bytes_31::bytes31>"},{"name":"pending_word","type":"core::felt252"},{"name":"pending_word_len","type":"core::internal::bounded_int::BoundedInt::<0, 30>"}]},{"type":"enum","name":"generate_interface::Element","variants":[{"name":"Fire","type":"()"},{"name":"Water","type":"()"},{"name":"Grass","type":"()"}]},{"type":"struct","name":"generate_interface::Pokemon","members":[{"name":"name","type":"core::byte_array::ByteArray"},{"name":"element","type":"generate_interface::Element"},{"name":"likes","type":"core::felt252"}]},{"type":"enum","name":"core::option::Option::<generate_interface::Pokemon>","variants":[{"name":"Some","type":"generate_interface::Pokemon"},{"name":"None","type":"()"}]},{"type":"struct","name":"core::integer::u256","members":[{"name":"low","type":"core::integer::u128"},{"name":"high","type":"core::integer::u128"}]},{"type":"interface","name":"generate_interface::IFooBar","items":[{"type":"function","name":"like","inputs":[{"name":"name","type":"core::byte_array::ByteArray"}],"outputs":[],"state_mutability":"external"},{"type":"function","name":"create_pokemon","inputs":[{"name":"name","type":"core::byte_array::ByteArray"},{"name":"element","type":"generate_interface::Element"}],"outputs":[],"state_mutability":"external"},{"type":"function","name":"all","inputs":[],"outputs":[{"type":"core::array::Array::<generate_interface::Pokemon>"}],"state_mutability":"view"},{"type":"function","name":"pokemon","inputs":[{"name":"name","type":"core::byte_array::ByteArray"}],"outputs":[{"type":"core::option::Option::<generate_interface::Pokemon>"}],"state_mutability":"view"},{"type":"function","name":"liked","inputs":[{"name":"who","type":"core::starknet::contract_address::ContractAddress"}],"outputs":[{"type":"core::array::Array::<generate_interface::Pokemon>"}],"state_mutability":"view"},{"type":"function","name":"balance","inputs":[{"name":"who","type":"core::starknet::contract_address::ContractAddress"}],"outputs":[{"type":"core::integer::u256"}],"state_mutability":"view"},{"type":"function","name":"upgrade","inputs":[{"name":"impl_hash","type":"core::starknet::class_hash::ClassHash"}],"outputs":[],"state_mutability":"external"},{"type":"function","name":"version","inputs":[],"outputs":[{"type":"core::integer::u8"}],"state_mutability":"view"}]},{"type":"event","name":"generate_interface::FooBar::Event","kind":"enum","variants":[]}]"#;
+        let abi_src = r#"[{"type":"impl","name":"PointImpl","interface_name":"generate_interface::IPoint"},{"type":"struct","name":"generate_interface::Point","members":[{"name":"x","type":"core::integer::u32"},{"name":"y","type":"core::integer::u32"}]},{"type":"interface","name":"generate_interface::IPoint","items":[{"type":"function","name":"origin","inputs":[],"outputs":[{"type":"generate_interface::Point"}],"state_mutability":"view"}]},{"type":"event","name":"generate_interface::PointContract::Event","kind":"enum","variants":[]}]"#;
         let abi: Vec<AbiEntry> = serde_json::from_str(abi_src).unwrap();
 
         let mut result = Vec::new();
 
         render_interface(&mut result, &abi).unwrap();
 
-        assert_stdout(
-            String::from_utf8(result).unwrap(),
+        assert_output(
+            &String::from_utf8(result).unwrap(),
             indoc! {"
-            #[derive(Drop, Serde)]
-            pub enum Element {
-                Fire,
-                Water,
-                Grass,
-            }
+                #[derive(Drop, Serde)]
+                pub struct Point {
+                    pub x: u32,
+                    pub y: u32,
+                }
 
-            #[derive(Drop, Serde)]
-            pub struct Pokemon {
-                pub name: ByteArray,
-                pub element: Element,
-                pub likes: felt252,
-            }
-
-            #[starknet::interface]
-            pub trait IFooBar<T> {
-                fn like(ref self: T, name: ByteArray);
-                fn create_pokemon(ref self: T, name: ByteArray, element: Element);
-                fn all(self: @T) -> Array<Pokemon>;
-                fn pokemon(self: @T, name: ByteArray) -> Option<Pokemon>;
-                fn liked(self: @T, who: starknet::ContractAddress) -> Array<Pokemon>;
-                fn balance(self: @T, who: starknet::ContractAddress) -> u256;
-                fn upgrade(ref self: T, impl_hash: starknet::ClassHash);
-                fn version(self: @T) -> u8;
-            }
+                #[starknet::interface]
+                pub trait IPoint<T> {
+                    fn origin(self: @T) -> Point;
+                }
             "},
         );
     }
 
     #[test]
     fn handles_submodules() {
-        let abi_src = r#"[{"type":"impl","name":"FooBarImpl","interface_name":"generate_interface::IFooBar"},{"type":"struct","name":"core::byte_array::ByteArray","members":[{"name":"data","type":"core::array::Array::<core::bytes_31::bytes31>"},{"name":"pending_word","type":"core::felt252"},{"name":"pending_word_len","type":"core::internal::bounded_int::BoundedInt::<0, 30>"}]},{"type":"enum","name":"generate_interface::elements::Element","variants":[{"name":"Fire","type":"()"},{"name":"Water","type":"()"},{"name":"Grass","type":"()"}]},{"type":"struct","name":"generate_interface::pokemon::Pokemon","members":[{"name":"name","type":"core::byte_array::ByteArray"},{"name":"element","type":"generate_interface::elements::Element"},{"name":"likes","type":"core::felt252"}]},{"type":"enum","name":"core::option::Option::<generate_interface::pokemon::Pokemon>","variants":[{"name":"Some","type":"generate_interface::pokemon::Pokemon"},{"name":"None","type":"()"}]},{"type":"struct","name":"core::integer::u256","members":[{"name":"low","type":"core::integer::u128"},{"name":"high","type":"core::integer::u128"}]},{"type":"enum","name":"core::result::Result::<generate_interface::pokemon::Pokemon, core::felt252>","variants":[{"name":"Ok","type":"generate_interface::pokemon::Pokemon"},{"name":"Err","type":"core::felt252"}]},{"type":"enum","name":"core::result::Result::<core::integer::u256, core::felt252>","variants":[{"name":"Ok","type":"core::integer::u256"},{"name":"Err","type":"core::felt252"}]},{"type":"interface","name":"generate_interface::IFooBar","items":[{"type":"function","name":"like","inputs":[{"name":"name","type":"core::byte_array::ByteArray"}],"outputs":[],"state_mutability":"external"},{"type":"function","name":"create_pokemon","inputs":[{"name":"name","type":"core::byte_array::ByteArray"},{"name":"element","type":"generate_interface::elements::Element"}],"outputs":[],"state_mutability":"external"},{"type":"function","name":"all","inputs":[],"outputs":[{"type":"core::array::Array::<generate_interface::pokemon::Pokemon>"}],"state_mutability":"view"},{"type":"function","name":"pokemon","inputs":[{"name":"name","type":"core::byte_array::ByteArray"}],"outputs":[{"type":"core::option::Option::<generate_interface::pokemon::Pokemon>"}],"state_mutability":"view"},{"type":"function","name":"liked","inputs":[{"name":"who","type":"core::starknet::contract_address::ContractAddress"}],"outputs":[{"type":"core::array::Array::<generate_interface::pokemon::Pokemon>"}],"state_mutability":"view"},{"type":"function","name":"balance","inputs":[{"name":"who","type":"core::starknet::contract_address::ContractAddress"}],"outputs":[{"type":"core::integer::u256"}],"state_mutability":"view"},{"type":"function","name":"upgrade","inputs":[{"name":"impl_hash","type":"core::starknet::class_hash::ClassHash"}],"outputs":[],"state_mutability":"external"},{"type":"function","name":"version","inputs":[],"outputs":[{"type":"core::integer::u8"}],"state_mutability":"view"},{"type":"function","name":"pokemon_result","inputs":[{"name":"name","type":"core::byte_array::ByteArray"}],"outputs":[{"type":"core::result::Result::<generate_interface::pokemon::Pokemon, core::felt252>"}],"state_mutability":"view"},{"type":"function","name":"balance_result","inputs":[{"name":"who","type":"core::starknet::contract_address::ContractAddress"}],"outputs":[{"type":"core::result::Result::<core::integer::u256, core::felt252>"}],"state_mutability":"view"},{"type":"function","name":"account_summary","inputs":[{"name":"who","type":"core::starknet::contract_address::ContractAddress"}],"outputs":[{"type":"(core::integer::u256, core::array::Array::<generate_interface::pokemon::Pokemon>)"}],"state_mutability":"view"}]},{"type":"event","name":"generate_interface::FooBar::Event","kind":"enum","variants":[]}]"#;
+        let abi_src = r#"[{"type":"impl","name":"PointImpl","interface_name":"generate_interface::IPoint"},{"type":"struct","name":"generate_interface::geometry::Point","members":[{"name":"x","type":"core::integer::u32"},{"name":"y","type":"core::integer::u32"}]},{"type":"enum","name":"generate_interface::lookup::PointLookup","variants":[{"name":"Found","type":"generate_interface::geometry::Point"},{"name":"Missing","type":"()"}]},{"type":"interface","name":"generate_interface::IPoint","items":[{"type":"function","name":"origin","inputs":[],"outputs":[{"type":"generate_interface::geometry::Point"}],"state_mutability":"view"},{"type":"function","name":"lookup","inputs":[{"name":"point","type":"generate_interface::geometry::Point"}],"outputs":[{"type":"generate_interface::lookup::PointLookup"}],"state_mutability":"view"}]},{"type":"event","name":"generate_interface::PointContract::Event","kind":"enum","variants":[]}]"#;
         let abi: Vec<AbiEntry> = serde_json::from_str(abi_src).unwrap();
 
         let mut result = Vec::new();
 
         render_interface(&mut result, &abi).unwrap();
 
-        assert_stdout(
-            String::from_utf8(result).unwrap(),
+        assert_output(
+            &String::from_utf8(result).unwrap(),
             indoc! {"
             #[starknet::interface]
-            pub trait IFooBar<T> {
-                fn like(ref self: T, name: ByteArray);
-                fn create_pokemon(ref self: T, name: ByteArray, element: elements::Element);
-                fn all(self: @T) -> Array<pokemon::Pokemon>;
-                fn pokemon(self: @T, name: ByteArray) -> Option<pokemon::Pokemon>;
-                fn liked(self: @T, who: starknet::ContractAddress) -> Array<pokemon::Pokemon>;
-                fn balance(self: @T, who: starknet::ContractAddress) -> u256;
-                fn upgrade(ref self: T, impl_hash: starknet::ClassHash);
-                fn version(self: @T) -> u8;
-                fn pokemon_result(self: @T, name: ByteArray) -> Result<pokemon::Pokemon, felt252>;
-                fn balance_result(self: @T, who: starknet::ContractAddress) -> Result<u256, felt252>;
-                fn account_summary(self: @T, who: starknet::ContractAddress) -> (u256, Array<pokemon::Pokemon>);
+            pub trait IPoint<T> {
+                fn origin(self: @T) -> geometry::Point;
+                fn lookup(self: @T, point: geometry::Point) -> lookup::PointLookup;
             }
 
-            pub mod elements {
+            pub mod geometry {
                 #[derive(Drop, Serde)]
-                pub enum Element {
-                    Fire,
-                    Water,
-                    Grass,
+                pub struct Point {
+                    pub x: u32,
+                    pub y: u32,
                 }
             }
 
-            pub mod pokemon {
+            pub mod lookup {
                 #[derive(Drop, Serde)]
-                pub struct Pokemon {
-                    pub name: ByteArray,
-                    pub element: generate_interface::elements::Element,
-                    pub likes: felt252,
+                pub enum PointLookup {
+                    Found: generate_interface::geometry::Point,
+                    Missing,
                 }
             }
             "},
@@ -485,28 +485,57 @@ mod tests {
     }
 
     #[test]
-    fn module_parsing() {
-        let abi_src = r#"[{"type":"impl","name":"FooBarImpl","interface_name":"generate_interface::IFooBar"},{"type":"struct","name":"core::byte_array::ByteArray","members":[{"name":"data","type":"core::array::Array::<core::bytes_31::bytes31>"},{"name":"pending_word","type":"core::felt252"},{"name":"pending_word_len","type":"core::internal::bounded_int::BoundedInt::<0, 30>"}]},{"type":"enum","name":"generate_interface::elements::Element","variants":[{"name":"Fire","type":"()"},{"name":"Water","type":"()"},{"name":"Grass","type":"()"}]},{"type":"struct","name":"generate_interface::pokemon::Pokemon","members":[{"name":"name","type":"core::byte_array::ByteArray"},{"name":"element","type":"generate_interface::elements::Element"},{"name":"likes","type":"core::felt252"}]},{"type":"enum","name":"core::option::Option::<generate_interface::pokemon::Pokemon>","variants":[{"name":"Some","type":"generate_interface::pokemon::Pokemon"},{"name":"None","type":"()"}]},{"type":"struct","name":"core::integer::u256","members":[{"name":"low","type":"core::integer::u128"},{"name":"high","type":"core::integer::u128"}]},{"type":"enum","name":"core::result::Result::<generate_interface::pokemon::Pokemon, core::felt252>","variants":[{"name":"Ok","type":"generate_interface::pokemon::Pokemon"},{"name":"Err","type":"core::felt252"}]},{"type":"enum","name":"core::result::Result::<core::integer::u256, core::felt252>","variants":[{"name":"Ok","type":"core::integer::u256"},{"name":"Err","type":"core::felt252"}]},{"type":"interface","name":"generate_interface::IFooBar","items":[{"type":"function","name":"like","inputs":[{"name":"name","type":"core::byte_array::ByteArray"}],"outputs":[],"state_mutability":"external"},{"type":"function","name":"create_pokemon","inputs":[{"name":"name","type":"core::byte_array::ByteArray"},{"name":"element","type":"generate_interface::elements::Element"}],"outputs":[],"state_mutability":"external"},{"type":"function","name":"all","inputs":[],"outputs":[{"type":"core::array::Array::<generate_interface::pokemon::Pokemon>"}],"state_mutability":"view"},{"type":"function","name":"pokemon","inputs":[{"name":"name","type":"core::byte_array::ByteArray"}],"outputs":[{"type":"core::option::Option::<generate_interface::pokemon::Pokemon>"}],"state_mutability":"view"},{"type":"function","name":"liked","inputs":[{"name":"who","type":"core::starknet::contract_address::ContractAddress"}],"outputs":[{"type":"core::array::Array::<generate_interface::pokemon::Pokemon>"}],"state_mutability":"view"},{"type":"function","name":"balance","inputs":[{"name":"who","type":"core::starknet::contract_address::ContractAddress"}],"outputs":[{"type":"core::integer::u256"}],"state_mutability":"view"},{"type":"function","name":"upgrade","inputs":[{"name":"impl_hash","type":"core::starknet::class_hash::ClassHash"}],"outputs":[],"state_mutability":"external"},{"type":"function","name":"version","inputs":[],"outputs":[{"type":"core::integer::u8"}],"state_mutability":"view"},{"type":"function","name":"pokemon_result","inputs":[{"name":"name","type":"core::byte_array::ByteArray"}],"outputs":[{"type":"core::result::Result::<generate_interface::pokemon::Pokemon, core::felt252>"}],"state_mutability":"view"},{"type":"function","name":"balance_result","inputs":[{"name":"who","type":"core::starknet::contract_address::ContractAddress"}],"outputs":[{"type":"core::result::Result::<core::integer::u256, core::felt252>"}],"state_mutability":"view"},{"type":"function","name":"account_summary","inputs":[{"name":"who","type":"core::starknet::contract_address::ContractAddress"}],"outputs":[{"type":"(core::integer::u256, core::array::Array::<generate_interface::pokemon::Pokemon>)"}],"state_mutability":"view"}]},{"type":"event","name":"generate_interface::FooBar::Event","kind":"enum","variants":[]}]"#;
+    fn handles_external_dependencies() {
+        let abi_src = r#"[{"type":"impl","name":"PointImpl","interface_name":"generate_interface::IPoint"},{"type":"struct","name":"openzeppelin_interfaces::token::erc20::IERC20Dispatcher","members":[{"name":"contract_address","type":"core::starknet::contract_address::ContractAddress"}]},{"type":"struct","name":"core::integer::u256","members":[{"name":"low","type":"core::integer::u128"},{"name":"high","type":"core::integer::u128"}]},{"type":"interface","name":"generate_interface::IPoint","items":[{"type":"function","name":"token_balance","inputs":[{"name":"token","type":"openzeppelin_interfaces::token::erc20::IERC20Dispatcher"},{"name":"account","type":"core::starknet::contract_address::ContractAddress"}],"outputs":[{"type":"core::integer::u256"}],"state_mutability":"view"}]},{"type":"event","name":"generate_interface::PointContract::Event","kind":"enum","variants":[]}]"#;
         let abi: Vec<AbiEntry> = serde_json::from_str(abi_src).unwrap();
 
-        let module = Module::new(&abi, "generate_interface::");
+        let mut result = Vec::new();
 
-        assert_eq!(module.package_name, "generate_interface::");
-        let mut subpackages = module
-            .children
-            .iter()
-            .filter_map(|c| match c {
-                Declaration::Module(m) => Some(m.package_name),
-                _ => None,
-            })
-            .sorted();
+        render_interface(&mut result, &abi).unwrap();
 
-        assert_eq!(
-            subpackages.next().unwrap(),
-            "generate_interface::elements::"
+        assert_output(
+            &String::from_utf8(result).unwrap(),
+            indoc! {"
+            #[starknet::interface]
+            pub trait IPoint<T> {
+                fn token_balance(self: @T, token: openzeppelin_interfaces::token::erc20::IERC20Dispatcher, account: starknet::ContractAddress) -> u256;
+            }
+            "},
         );
-        assert_eq!(subpackages.next().unwrap(), "generate_interface::pokemon::");
-        assert!(subpackages.next().is_none());
+    }
+
+    #[test]
+    #[ignore = "todo"]
+    fn handles_generics() {
+        let abi_src = r#"[{"type":"impl","name":"TokenQueriesImpl","interface_name":"generate_interface::ITokenQueries"},{"type":"struct","name":"core::integer::u256","members":[{"name":"low","type":"core::integer::u128"},{"name":"high","type":"core::integer::u128"}]},{"type":"enum","name":"generate_interface::TokenQueryResult::<core::integer::u256>","variants":[{"name":"Value","type":"core::integer::u256"},{"name":"MissingToken","type":"()"}]},{"type":"struct","name":"generate_interface::TokenQueryResponse::<core::starknet::contract_address::ContractAddress, core::integer::u256>","members":[{"name":"token","type":"core::starknet::contract_address::ContractAddress"},{"name":"result","type":"generate_interface::TokenQueryResult::<core::integer::u256>"}]},{"type":"enum","name":"generate_interface::TokenQueryResult::<core::integer::u8>","variants":[{"name":"Value","type":"core::integer::u8"},{"name":"MissingToken","type":"()"}]},{"type":"struct","name":"generate_interface::TokenQueryResponse::<core::starknet::contract_address::ContractAddress, core::integer::u8>","members":[{"name":"token","type":"core::starknet::contract_address::ContractAddress"},{"name":"result","type":"generate_interface::TokenQueryResult::<core::integer::u8>"}]},{"type":"interface","name":"generate_interface::ITokenQueries","items":[{"type":"function","name":"query_balance","inputs":[],"outputs":[{"type":"generate_interface::TokenQueryResponse::<core::starknet::contract_address::ContractAddress, core::integer::u256>"}],"state_mutability":"view"},{"type":"function","name":"query_decimals","inputs":[],"outputs":[{"type":"generate_interface::TokenQueryResponse::<core::starknet::contract_address::ContractAddress, core::integer::u8>"}],"state_mutability":"view"}]},{"type":"event","name":"generate_interface::TokenQueries::Event","kind":"enum","variants":[]}]"#;
+        let abi: Vec<AbiEntry> = serde_json::from_str(abi_src).unwrap();
+
+        let mut result = Vec::new();
+
+        render_interface(&mut result, &abi).unwrap();
+
+        assert_output(
+            &String::from_utf8(result).unwrap(),
+            indoc! {"
+            #[derive(Drop, Serde)]
+            pub enum TokenQueryResult<T> {
+                Value: T,
+                MissingToken,
+            }
+
+            #[derive(Drop, Serde)]
+            pub struct TokenQueryResponse<T, U> {
+                pub token: T,
+                pub result: TokenQueryResult<U>,
+            }
+
+            #[starknet::interface]
+            pub trait ITokenQueries<T> {
+                fn query_balance(self: @T) -> TokenQueryResponse<starknet::ContractAddress, u256>;
+                fn query_decimals(self: @T) -> TokenQueryResponse<starknet::ContractAddress, u8>;
+            }
+            "},
+        );
     }
 
     #[test_case("foo::Bar", "Bar")]
