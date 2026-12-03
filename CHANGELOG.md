@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Cast
+
+#### Fixed
+
+- `u96` values are now shown with the `_u96` suffix instead of `_96` when calldata or outputs are shown in Cairo-like form.
+
 ## [0.65.0] - 2026-11-27
 
 ### Forge

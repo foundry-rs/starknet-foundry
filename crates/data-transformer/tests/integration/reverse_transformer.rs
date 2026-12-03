@@ -418,3 +418,24 @@ fn test_reverse_transformation_uses_entry_point_type() {
     .unwrap();
     assert_eq!(l1_handler, "1_u16");
 }
+
+#[test]
+fn test_u96_round_trip() {
+    let name = "u96_fn";
+    let selector = get_selector_from_name(name).unwrap();
+    let abi = vec![AbiEntry::Function(AbiFunction {
+        name: name.to_string(),
+        inputs: vec![AbiNamedMember {
+            name: "value".to_string(),
+            r#type: "core::circuit::u96".to_string(),
+        }],
+        outputs: vec![],
+        state_mutability: StateMutability::External,
+    })];
+
+    let result = reverse_transform_input(&[Felt::from(5_u8)], &abi, &selector).unwrap();
+    assert_eq!(result, "5_u96");
+
+    let felts = data_transformer::transform(&result, &abi, &selector).unwrap();
+    assert_eq!(felts, vec![Felt::from(5_u8)]);
+}
