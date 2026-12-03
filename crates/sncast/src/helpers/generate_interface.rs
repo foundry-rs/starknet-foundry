@@ -2,7 +2,12 @@
 
 
 
-use std::{borrow::Cow, collections::HashSet, io::Write, sync::LazyLock};
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+    io::Write,
+    sync::LazyLock,
+};
 
 use anyhow::{Context, Result};
 use indoc::formatdoc;
@@ -82,15 +87,15 @@ fn render_struct(
     project_name: &str,
     indent: usize,
 ) -> Result<()> {
+    let (name, parameters) = generic_definition(&abi_struct.name, project_name);
     indented!(
         writedoc,
         writer,
         indent,
         "
             #[derive(Drop, Serde)]
-            pub struct {} {{
-        ",
-        strip_identifier(&abi_struct.name, project_name)
+            pub struct {name} {{
+        "
     )
     .context("failed to write struct header")?;
 
@@ -101,7 +106,7 @@ fn render_struct(
             indent + INDENT_SIZE,
             "pub {}: {},",
             member.name,
-            strip_identifier(&member.r#type, project_name)
+            render_type(&member.r#type, project_name, parameters.as_ref())
         )
         .with_context(|| format!("failed to write struct member {}", member.name))?;
     }
@@ -115,28 +120,28 @@ fn render_enum(
     project_name: &str,
     indent: usize,
 ) -> Result<()> {
+    let (name, parameters) = generic_definition(&abi_enum.name, project_name);
     indented!(
         writedoc,
         writer,
         indent,
         "
             #[derive(Drop, Serde)]
-            pub enum {} {{
-        ",
-        strip_identifier(&abi_enum.name, project_name)
+            pub enum {name} {{
+        "
     )
     .context("failed to write enum header")?;
 
     for variant in &abi_enum.variants {
-        let result = match variant.r#type.as_str() {
+        let variant_type = render_type(&variant.r#type, project_name, parameters.as_ref());
+        let result = match variant_type.as_ref() {
             "()" => indented!(writeln, writer, indent + INDENT_SIZE, "{},", variant.name),
             variant_type => indented!(
                 writeln,
                 writer,
                 indent + INDENT_SIZE,
-                "{}: {},",
-                variant.name,
-                strip_identifier(variant_type, project_name)
+                "{}: {variant_type},",
+                variant.name
             ),
         };
 
@@ -226,7 +231,16 @@ impl<'a> Module<'a> {
         let mut children = Vec::new();
         let mut submodule_paths = Vec::new();
 
-        for child in abi.iter().filter_map(Declaration::from_abi_entry) {
+        let mut seen_declarations = HashSet::new();
+
+        let declarations = abi
+            .iter()
+            .filter_map(Declaration::from_abi_entry)
+            .filter(|decl| {
+                seen_declarations.insert(generic_definition(decl.name(), package_name).0)
+            });
+
+        for child in declarations {
             let name = child.name();
             let Some(rest) = name.strip_prefix(package_name) else {
                 continue;
@@ -242,12 +256,12 @@ impl<'a> Module<'a> {
             }
         }
 
-        let mut seen = HashSet::new();
+        let mut seen_submodules = HashSet::new();
 
         children.extend(
             submodule_paths
                 .into_iter()
-                .filter(|&p| seen.insert(p))
+                .filter(|&p| seen_submodules.insert(p))
                 .map(|path| Declaration::Module(Self::new(abi, path))),
         );
 
@@ -312,6 +326,39 @@ fn get_project_name(abi: &[AbiEntry]) -> Option<&str> {
 static GENERIC_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(.+?)::<(.*)>$").expect("regex should compile"));
 
+fn generic_definition<'a>(
+    name: &'a str,
+    project_name: &str,
+) -> (Cow<'a, str>, Option<HashMap<&'a str, String>>) {
+    let Some(captures) = GENERIC_REGEX.captures(name) else {
+        return (strip_identifier(name, project_name), None);
+    };
+
+    let (_, [name, arguments]) = captures.extract();
+    let mut parameters = HashMap::new();
+
+    let parameter_names = comma_separated(arguments)
+        .enumerate()
+        .map(|(index, argument)| {
+            let parameter = ('T'..='Z')
+                .nth(index)
+                .map_or_else(|| format!("T{index}"), |letter| letter.to_string());
+            // The ABI only records concrete types. Use the first parameter when arguments coincide.
+            parameters
+                .entry(argument.trim())
+                .or_insert_with(|| parameter.clone());
+            parameter
+        })
+        .join(", ");
+
+    let name = strip_identifier(name, project_name);
+
+    (
+        Cow::Owned(format!("{name}<{parameter_names}>")),
+        Some(parameters),
+    )
+}
+
 fn comma_separated(identifier: &str) -> impl Iterator<Item = &str> {
     let mut depth = 0usize;
 
@@ -328,15 +375,22 @@ fn comma_separated(identifier: &str) -> impl Iterator<Item = &str> {
 }
 
 fn strip_identifier<'a>(identifier: &'a str, project_name: &str) -> Cow<'a, str> {
-    // User defined types
-    if let Some(identifier) = identifier.strip_prefix(project_name) {
-        return Cow::Borrowed(identifier);
+    render_type(identifier, project_name, None)
+}
+
+fn render_type<'a>(
+    identifier: &'a str,
+    project_name: &str,
+    parameters: Option<&'a HashMap<&str, String>>,
+) -> Cow<'a, str> {
+    if let Some(parameter) = parameters.and_then(|parameters| parameters.get(identifier)) {
+        return Cow::Borrowed(parameter);
     }
 
     // Tuples
     if let Some(tuple) = identifier.strip_circumfix('(', ')') {
         let elements = comma_separated(tuple)
-            .map(|e| strip_identifier(e.trim(), project_name))
+            .map(|e| render_type(e.trim(), project_name, parameters))
             .join(", ");
 
         return Cow::Owned(format!("({elements})"));
@@ -346,10 +400,15 @@ fn strip_identifier<'a>(identifier: &'a str, project_name: &str) -> Cow<'a, str>
     if let Some(captures) = GENERIC_REGEX.captures(identifier) {
         let wrapper = strip_identifier(&captures[1], project_name);
         let generic = comma_separated(&captures[2])
-            .map(|g| strip_identifier(g.trim(), project_name))
+            .map(|g| render_type(g.trim(), project_name, parameters))
             .join(", ");
 
         return Cow::Owned(format!("{wrapper}<{generic}>"));
+    }
+
+    // User defined types
+    if let Some(identifier) = identifier.strip_prefix(project_name) {
+        return Cow::Borrowed(identifier);
     }
 
     // Core types
@@ -505,7 +564,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "todo"]
     fn handles_generics() {
         let abi_src = r#"[{"type":"impl","name":"TokenQueriesImpl","interface_name":"generate_interface::ITokenQueries"},{"type":"struct","name":"core::integer::u256","members":[{"name":"low","type":"core::integer::u128"},{"name":"high","type":"core::integer::u128"}]},{"type":"enum","name":"generate_interface::TokenQueryResult::<core::integer::u256>","variants":[{"name":"Value","type":"core::integer::u256"},{"name":"MissingToken","type":"()"}]},{"type":"struct","name":"generate_interface::TokenQueryResponse::<core::starknet::contract_address::ContractAddress, core::integer::u256>","members":[{"name":"token","type":"core::starknet::contract_address::ContractAddress"},{"name":"result","type":"generate_interface::TokenQueryResult::<core::integer::u256>"}]},{"type":"enum","name":"generate_interface::TokenQueryResult::<core::integer::u8>","variants":[{"name":"Value","type":"core::integer::u8"},{"name":"MissingToken","type":"()"}]},{"type":"struct","name":"generate_interface::TokenQueryResponse::<core::starknet::contract_address::ContractAddress, core::integer::u8>","members":[{"name":"token","type":"core::starknet::contract_address::ContractAddress"},{"name":"result","type":"generate_interface::TokenQueryResult::<core::integer::u8>"}]},{"type":"interface","name":"generate_interface::ITokenQueries","items":[{"type":"function","name":"query_balance","inputs":[],"outputs":[{"type":"generate_interface::TokenQueryResponse::<core::starknet::contract_address::ContractAddress, core::integer::u256>"}],"state_mutability":"view"},{"type":"function","name":"query_decimals","inputs":[],"outputs":[{"type":"generate_interface::TokenQueryResponse::<core::starknet::contract_address::ContractAddress, core::integer::u8>"}],"state_mutability":"view"}]},{"type":"event","name":"generate_interface::TokenQueries::Event","kind":"enum","variants":[]}]"#;
         let abi: Vec<AbiEntry> = serde_json::from_str(abi_src).unwrap();
