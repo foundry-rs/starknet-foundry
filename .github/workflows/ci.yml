@@ -114,6 +114,8 @@ jobs:
     needs: [ build-test-forge-nextest-archive ]
     strategy:
       fail-fast: false
+      # TODO: temporary for testing, revert `github.event_name == 'pull_request'` to `github.event.pull_request.head.repo.fork`
+      max-parallel: ${{ github.event_name == 'pull_request' && 1 || 3 }}
       matrix:
         partition: [ 1, 2, 3 ]
     steps:
@@ -128,7 +130,8 @@ jobs:
         with:
           name: nextest-archive-forge-${{ runner.os }}
       - name: nextest partition ${{ matrix.partition }}/3
-        run: cargo nextest run --no-fail-fast --partition 'count:${{ matrix.partition }}/3' --archive-file 'nextest-archive-forge-${{ runner.os }}.tar.zst' integration
+        # TODO: temporary for testing, revert `github.event_name == 'pull_request'` to `github.event.pull_request.head.repo.fork`
+        run: cargo nextest run --profile ${{ github.event_name == 'pull_request' && 'ci-forge-external' || 'default' }} --no-fail-fast --partition 'count:${{ matrix.partition }}/3' --archive-file 'nextest-archive-forge-${{ runner.os }}.tar.zst' integration
 
   test-forge-integration-native:
     name: Test Forge / Integration Tests (native)
@@ -136,6 +139,8 @@ jobs:
     needs: [ build-test-forge-nextest-archive-native ]
     strategy:
       fail-fast: false
+      # TODO: temporary for testing, revert `github.event_name == 'pull_request'` to `github.event.pull_request.head.repo.fork`
+      max-parallel: ${{ github.event_name == 'pull_request' && 1 || 3 }}
       matrix:
         partition: [ 1, 2, 3 ]
     steps:
@@ -150,7 +155,8 @@ jobs:
         with:
           name: nextest-archive-forge-native-${{ runner.os }}
       - name: nextest partition ${{ matrix.partition }}/3
-        run: cargo nextest run --no-fail-fast --partition 'count:${{ matrix.partition }}/3' --archive-file 'nextest-archive-forge-native-${{ runner.os }}.tar.zst' integration
+        # TODO: temporary for testing, revert `github.event_name == 'pull_request'` to `github.event.pull_request.head.repo.fork`
+        run: cargo nextest run --profile ${{ github.event_name == 'pull_request' && 'ci-forge-external' || 'default' }} --no-fail-fast --partition 'count:${{ matrix.partition }}/3' --archive-file 'nextest-archive-forge-native-${{ runner.os }}.tar.zst' integration
 
   test-forge-e2e:
     name: Test Forge / E2E Tests
@@ -158,6 +164,8 @@ jobs:
     needs: [ build-test-forge-nextest-archive ]
     strategy:
       fail-fast: false
+      # TODO: temporary for testing, revert `github.event_name == 'pull_request'` to `github.event.pull_request.head.repo.fork`
+      max-parallel: ${{ github.event_name == 'pull_request' && 1 || 3 }}
       matrix:
         partition: [ 1, 2, 3 ]
     steps:
@@ -206,7 +214,8 @@ jobs:
         with:
           name: nextest-archive-forge-${{ runner.os }}
       - name: nextest partition ${{ matrix.partition }}/3
-        run: cargo nextest run --no-fail-fast --partition 'count:${{ matrix.partition }}/3' --archive-file 'nextest-archive-forge-${{ runner.os }}.tar.zst' e2e
+        # TODO: temporary for testing, revert `github.event_name == 'pull_request'` to `github.event.pull_request.head.repo.fork`
+        run: cargo nextest run --profile ${{ github.event_name == 'pull_request' && 'ci-forge-external' || 'default' }} --no-fail-fast --partition 'count:${{ matrix.partition }}/3' --archive-file 'nextest-archive-forge-${{ runner.os }}.tar.zst' e2e
 
   test-forge-e2e-native:
     name: Test Forge / E2E Tests (native)
@@ -214,6 +223,8 @@ jobs:
     needs: [ build-test-forge-nextest-archive-native ]
     strategy:
       fail-fast: false
+      # TODO: temporary for testing, revert `github.event_name == 'pull_request'` to `github.event.pull_request.head.repo.fork`
+      max-parallel: ${{ github.event_name == 'pull_request' && 1 || 3 }}
       matrix:
         partition: [ 1, 2, 3 ]
     steps:
@@ -262,7 +273,8 @@ jobs:
         with:
           name: nextest-archive-forge-native-${{ runner.os }}
       - name: nextest partition ${{ matrix.partition }}/3
-        run: cargo nextest run --no-fail-fast --partition 'count:${{ matrix.partition }}/3' --archive-file 'nextest-archive-forge-native-${{ runner.os }}.tar.zst' e2e
+        # TODO: temporary for testing, revert `github.event_name == 'pull_request'` to `github.event.pull_request.head.repo.fork`
+        run: cargo nextest run --profile ${{ github.event_name == 'pull_request' && 'ci-forge-external' || 'default' }} --no-fail-fast --partition 'count:${{ matrix.partition }}/3' --archive-file 'nextest-archive-forge-native-${{ runner.os }}.tar.zst' e2e
 
   test-forge-e2e-snap:
     if: github.event_name == 'push'
@@ -378,6 +390,8 @@ jobs:
     needs: [ build-test-cast-nextest-archive ]
     strategy:
       fail-fast: false
+      # TODO: temporary for testing, revert `github.event_name == 'pull_request'` to `github.event.pull_request.head.repo.fork`
+      max-parallel: ${{ github.event_name == 'pull_request' && 1 || 3 }}
       matrix:
         partition: [ 1, 2, 3 ]
     steps:
@@ -393,7 +407,8 @@ jobs:
         with:
           name: nextest-archive-cast-${{ runner.os }}
       - name: nextest partition ${{ matrix.partition }}/3
-        run: cargo nextest run --no-fail-fast --partition 'count:${{ matrix.partition }}/3' --archive-file 'nextest-archive-cast-${{ runner.os }}.tar.zst'
+        # TODO: temporary for testing, revert `github.event_name == 'pull_request'` to `github.event.pull_request.head.repo.fork`
+        run: cargo nextest run --profile ${{ github.event_name == 'pull_request' && 'ci-cast-external' || 'default' }} --no-fail-fast --partition 'count:${{ matrix.partition }}/3' --archive-file 'nextest-archive-cast-${{ runner.os }}.tar.zst'
 
   test-ledger:
     name: Test Ledger

@@ -68,6 +68,8 @@ fn start_devnet() {
             SEPOLIA_RPC_URL,
             "--fork-block",
             &DEVNET_FORK_BLOCK_NUMBER.to_string(),
+            "--fork-upstream-caching",
+            "true",
             "--initial-balance",
             "9999999999999999999999999999999",
             "--accounts",
