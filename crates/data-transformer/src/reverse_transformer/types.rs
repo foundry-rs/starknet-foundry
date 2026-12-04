@@ -61,7 +61,7 @@ impl Display for Primitive {
             Primitive::U16(value) => write!(f, "{value}_u16"),
             Primitive::U32(value) => write!(f, "{value}_u32"),
             Primitive::U64(value) => write!(f, "{value}_u64"),
-            Primitive::U96(value) => write!(f, "{value}_96"),
+            Primitive::U96(value) => write!(f, "{value}_u96"),
             Primitive::U128(value) => write!(f, "{value}_u128"),
             Primitive::U256(value) => write!(f, "{value}_u256"),
             Primitive::U384(value) => write!(f, "{value}_u384"),
