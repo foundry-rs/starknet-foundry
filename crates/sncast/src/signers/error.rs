@@ -34,6 +34,20 @@ pub enum KeystoreError {
     )]
     PasswordUnavailable,
 
+    #[error(
+        "keystore password environment variable `{variable}` is not set; set it or use an interactive terminal"
+    )]
+    PasswordEnvUnset { variable: String },
+
+    #[error("keystore password environment variable `{variable}` is set but empty")]
+    PasswordEnvEmpty { variable: String },
+
+    #[error("keystore password environment variable `{variable}` does not contain valid UTF-8")]
+    PasswordEnvNotUnicode { variable: String },
+
+    #[error("keystore password must not be empty")]
+    EmptyPassword,
+
     #[error("failed to read keystore password from the terminal")]
     InteractivePassword {
         #[source]

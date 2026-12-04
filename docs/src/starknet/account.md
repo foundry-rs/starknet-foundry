@@ -269,4 +269,4 @@ $ sncast \
 
 An existing encrypted key can be attached during `account import` with the same two keystore options. All later commands select `alice` like any private-key or Ledger account; no global `--keystore` flag is needed.
 
-Passwords are looked up from the signer's `password_env` first and then `SNCAST_KEYSTORE_PASSWORD`; an interactive terminal prompts only if neither is set. Password values are never written to the accounts file.
+The password is read from the signer's `password_env` if configured, otherwise from `SNCAST_KEYSTORE_PASSWORD`; a configured `password_env` never falls back to `SNCAST_KEYSTORE_PASSWORD`. If the variable is not set, an interactive terminal prompts for the password; otherwise the command fails. Password values are never written to the accounts file.

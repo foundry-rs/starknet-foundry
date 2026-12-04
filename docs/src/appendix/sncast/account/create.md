@@ -96,7 +96,7 @@ Conflicts with: [`--ledger-path`](#--ledger-path-hd_path), [`--ledger-account-id
 ## `--keystore-password-env <ENVIRONMENT_VARIABLE>`
 Optional. Requires `--keystore`.
 
-Record the environment-variable name from which subsequent commands should read this account's keystore password. The password itself is never stored.
+Record the environment-variable name from which subsequent commands should read this account's keystore password. The password itself is never stored. If not passed, `SNCAST_KEYSTORE_PASSWORD` is used.
 
 ## `--ledger-account-id <ACCOUNT_ID>`
 Optional.

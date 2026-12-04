@@ -66,7 +66,9 @@ pub struct Create {
     #[arg(long, conflicts_with = "ledger_key_locator_account")]
     pub keystore: Option<Utf8PathBuf>,
 
-    /// Environment variable containing the native keystore password
+    /// Name of the environment variable holding the keystore password (e.g. `ALICE_PASSWORD`).
+    /// Only the name is stored in the accounts file, never the password. If omitted,
+    /// `SNCAST_KEYSTORE_PASSWORD` is used
     #[arg(long, requires = "keystore")]
     pub keystore_password_env: Option<String>,
 }
