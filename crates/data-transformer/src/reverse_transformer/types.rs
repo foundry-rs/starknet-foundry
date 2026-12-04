@@ -72,7 +72,9 @@ impl Display for Primitive {
             Primitive::I64(value) => write!(f, "{value}_i64"),
             Primitive::I128(value) => write!(f, "{value}_i128"),
             Primitive::Felt(value) => write!(f, "{value:#x}"),
-            Primitive::ByteArray(value) => write!(f, "\"{value}\""),
+            Primitive::ByteArray(value) => {
+                write!(f, "\"{}\"", value.to_string().replace('"', "\\\""))
+            }
             Primitive::ContractAddress(value) => write!(f, "ContractAddress({value:#x})"),
             Primitive::ClassHash(value) => write!(f, "ClassHash({value:#x})"),
             Primitive::StorageAddress(value) => write!(f, "StorageAddress({value:#x})"),

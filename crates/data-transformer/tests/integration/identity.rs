@@ -14,6 +14,7 @@ use test_case::test_case;
 #[test_case("(0x859, 1_u8, Enum::One)", "tuple_fn"; "tuple")]
 #[test_case("(0x7b, 234_u8, Enum::Three(NestedStructWithField { a: SimpleStruct { a: 0x159 }, b: 0x1c8 }))", "tuple_fn"; "tuple_nested")]
 #[test_case("array![array![0x2137, 0x420], array![0x420, 0x2137]], 8_u8, -270_i16, \"hello\", (0x2, 100_u32), true, 3_u256", "complex_fn"; "complex")]
+#[test_case(r#"array![array![0x1]], 1_u8, -1_i16, "say \"hi\"", (0x2, 3_u32), false, 4_u256"#, "complex_fn"; "complex_with_escaped_quote")]
 #[test_case("SimpleStruct { a: 0x12 }", "simple_struct_fn"; "simple_struct")]
 #[test_case("NestedStructWithField { a: SimpleStruct { a: 0x24 }, b: 0x60 }", "nested_struct_fn"; "nested_struct")]
 #[test_case("array![0x1, 0x2, 0x3].span()", "span_fn"; "span")]
