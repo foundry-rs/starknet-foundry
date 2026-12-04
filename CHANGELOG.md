@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Forge
+
+#### Fixed
+
+- Tracing an L1 handler called with calldata that does not match its ABI no longer panics. The calldata is shown as raw felts instead.
+
 ## [0.65.0] - 2026-11-27
 
 ### Forge
