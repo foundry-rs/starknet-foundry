@@ -920,3 +920,47 @@ async fn native_keystore_import_persists_absolute_invocation_path() {
     assert_eq!(signer["type"], "keystore");
     assert_eq!(fs::read(&key).unwrap(), original_key);
 }
+
+#[tokio::test]
+async fn native_keystore_import_does_not_fall_back_when_password_env_unset() {
+    use sncast::signers::KeystoreFile;
+    use starknet_types_core::felt::Felt;
+
+    let directory = tempdir().unwrap();
+    let cwd = Utf8PathBuf::try_from(directory.path().canonicalize().unwrap()).unwrap();
+    KeystoreFile::create(&cwd.join("alice.json"), Felt::ONE, "secret").unwrap();
+
+    let output = runner(&[
+        "--accounts-file",
+        "accounts.json",
+        "account",
+        "import",
+        "--url",
+        URL,
+        "--name",
+        "alice",
+        "--address",
+        "0x123",
+        "--class-hash",
+        DEVNET_OZ_CLASS_HASH_CAIRO_0,
+        "--type",
+        "oz",
+        "--keystore",
+        "alice.json",
+        "--keystore-password-env",
+        "NATIVE_KEY_PASSWORD",
+        "--silent",
+    ])
+    .current_dir(&cwd)
+    .env_remove("NATIVE_KEY_PASSWORD")
+    .env("SNCAST_KEYSTORE_PASSWORD", "secret")
+    .stdin("")
+    .assert()
+    .failure();
+
+    assert_stderr_contains(
+        output,
+        "Error: keystore password environment variable `NATIVE_KEY_PASSWORD` is not set; set it or use an interactive terminal",
+    );
+    assert!(!cwd.join("accounts.json").exists());
+}

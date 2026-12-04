@@ -1055,3 +1055,89 @@ async fn native_keystore_creation_persists_invocation_path(absolute: bool, passw
     assert!(account["signer"].get("private_key").is_none());
     assert!(!cwd.join("registry/new").exists());
 }
+
+#[tokio::test]
+async fn native_keystore_creation_does_not_fall_back_when_password_env_unset() {
+    let directory = tempdir().unwrap();
+    let cwd = Utf8PathBuf::try_from(directory.path().canonicalize().unwrap()).unwrap();
+
+    let output = runner(&[
+        "--accounts-file",
+        "accounts.json",
+        "account",
+        "create",
+        "--url",
+        URL,
+        "--name",
+        "alice",
+        "--keystore",
+        "alice.json",
+        "--keystore-password-env",
+        "NATIVE_KEY_PASSWORD",
+        "--private-key",
+        "0x123",
+        "--salt",
+        "0x1",
+        "--type",
+        "oz",
+    ])
+    .current_dir(&cwd)
+    .env_remove("NATIVE_KEY_PASSWORD")
+    .env("SNCAST_KEYSTORE_PASSWORD", "fallback")
+    .stdin("")
+    .assert()
+    .failure();
+
+    assert_stderr_contains(
+        output,
+        "Error: keystore password environment variable `NATIVE_KEY_PASSWORD` is not set; set it or use an interactive terminal",
+    );
+    assert!(!cwd.join("alice.json").exists());
+    assert!(!cwd.join("accounts.json").exists());
+}
+
+#[test_case(Some("NATIVE_KEY_PASSWORD"); "explicit password env")]
+#[test_case(None; "fallback password env")]
+#[tokio::test]
+async fn native_keystore_creation_rejects_empty_password_env(password_env: Option<&str>) {
+    let directory = tempdir().unwrap();
+    let cwd = Utf8PathBuf::try_from(directory.path().canonicalize().unwrap()).unwrap();
+
+    let mut args = vec![
+        "--accounts-file",
+        "accounts.json",
+        "account",
+        "create",
+        "--url",
+        URL,
+        "--name",
+        "alice",
+        "--keystore",
+        "alice.json",
+        "--private-key",
+        "0x123",
+        "--salt",
+        "0x1",
+        "--type",
+        "oz",
+    ];
+    if let Some(password_env) = password_env {
+        args.extend(["--keystore-password-env", password_env]);
+    }
+    let variable = password_env.unwrap_or("SNCAST_KEYSTORE_PASSWORD");
+
+    let output = runner(&args)
+        .current_dir(&cwd)
+        .env_remove("SNCAST_KEYSTORE_PASSWORD")
+        .env(variable, "")
+        .stdin("")
+        .assert()
+        .failure();
+
+    assert_stderr_contains(
+        output,
+        format!("Error: keystore password environment variable `{variable}` is set but empty"),
+    );
+    assert!(!cwd.join("alice.json").exists());
+    assert!(!cwd.join("accounts.json").exists());
+}
