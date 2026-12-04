@@ -123,17 +123,15 @@ impl<'a> Collector<'a> {
     fn collect_transformed_calldata(&self, abi: &[AbiEntry]) -> TransformedCalldata {
         let calldata = &self.call_trace.entry_point.calldata.0;
         let selector = &self.call_trace.entry_point.entry_point_selector.0;
-        let transformed = match reverse_transform_entry_point_input(
+        // Calldata may not match the ABI (e.g. an L1 handler executed with too few felts),
+        // so fall back to raw felts instead of failing.
+        let transformed = reverse_transform_entry_point_input(
             calldata,
             abi,
             selector,
             self.abi_entry_point_type(),
-        ) {
-            Ok(s) => s,
-            Err(ReverseTransformError::FunctionNotFound(_)) => format_raw_felts(calldata),
-            // TODO(#4616): Handle invalid L1 handler calldata without panicking.
-            Err(e) => panic!("Failed to decode calldata: {e}"),
-        };
+        )
+        .unwrap_or_else(|_| format_raw_felts(calldata));
         TransformedCalldata(transformed)
     }
 
@@ -247,7 +245,8 @@ mod tests {
     use starknet_api::transaction::fields::Calldata;
     use starknet_api::transaction::{EventContent, EventData, EventKey};
     use starknet_rust::core::types::contract::{
-        AbiEntry, AbiEvent, AbiEventEnum, EventField, EventFieldKind, TypedAbiEvent,
+        AbiEntry, AbiEvent, AbiEventEnum, AbiFunction, AbiNamedMember, EventField, EventFieldKind,
+        StateMutability, TypedAbiEvent,
     };
     use starknet_rust::core::utils::get_selector_from_name;
     use starknet_types_core::felt::Felt;
@@ -374,6 +373,32 @@ mod tests {
 
         let result = collector.collect_transformed_calldata(&[]);
         assert_eq!(result.0, "0x1, 0x2a, 0xff");
+    }
+
+    #[test]
+    fn collect_transformed_calldata_renders_hex_when_l1_handler_calldata_is_invalid() {
+        let class_hash = ClassHash::default();
+        let selector = EntryPointSelector(selector("receive_message"));
+        let felt_param = |name: &str| AbiNamedMember {
+            name: name.to_string(),
+            r#type: "core::felt252".to_string(),
+        };
+        let abi = vec![AbiEntry::L1Handler(AbiFunction {
+            name: "receive_message".to_string(),
+            inputs: vec![felt_param("from_address"), felt_param("value")],
+            outputs: vec![],
+            state_mutability: StateMutability::External,
+        })];
+
+        let mut trace = make_call_trace(class_hash, selector);
+        trace.entry_point.entry_point_type = EntryPointType::L1Handler;
+        // `value` is missing, so the calldata cannot be decoded against the ABI.
+        trace.entry_point.calldata = Calldata(Arc::new(vec![Felt::from_hex_unchecked("0x123")]));
+        let context = make_context(class_hash, abi.clone());
+        let collector = Collector::new(&trace, &context);
+
+        let result = collector.collect_transformed_calldata(&abi);
+        assert_eq!(result.0, "0x123");
     }
 
     #[test]
