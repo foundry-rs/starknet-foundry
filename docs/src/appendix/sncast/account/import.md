@@ -101,7 +101,7 @@ If passed, the command will not trigger an interactive prompt to add an account 
 ## `--keystore <PATH>`
 Optional.
 
-Use an existing encrypted keystore as this native account's signer. Relative paths are resolved from the directory containing the accounts file.
+Use an existing encrypted keystore as this native account's signer. Relative paths are resolved against the current working directory and stored as absolute paths.
 
 Conflicts with: `--private-key`, `--private-key-file`, `--ledger-path`, `--ledger-account-id`.
 
