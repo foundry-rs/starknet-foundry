@@ -89,7 +89,7 @@ See [Ledger Hardware Wallet](../../../starknet/ledger.md) for details.
 ## `--keystore <PATH>`
 Optional.
 
-Store the generated private key in an encrypted keystore and save a keystore signer in the native accounts file. Relative paths are resolved from the directory containing the accounts file.
+Store the generated private key in an encrypted keystore and save a keystore signer in the native accounts file. Relative paths are resolved against the current working directory and stored as absolute paths.
 
 Conflicts with: [`--ledger-path`](#--ledger-path-hd_path), [`--ledger-account-id`](#--ledger-account-id-account_id)
 
