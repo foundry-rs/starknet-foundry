@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Cast
+
+#### Fixed
+
+- A `u96` argument above `2^96 - 1` is now rejected instead of being sent in the calldata, and a `0x`-prefixed hex `u96` value is now parsed.
+
 ## [0.65.0] - 2026-11-27
 
 ### Forge

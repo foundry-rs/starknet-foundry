@@ -6,13 +6,14 @@ mod tests_cairo_u96 {
 
     use test_case::test_case;
 
-    const U96_MAX: u128 = (2u128 << 96) - 1;
+    const U96_MAX: u128 = (1u128 << 96) - 1;
 
     #[test_case("0", 0_u128 ; "zero")]
     #[test_case("123", 123_u128 ; "small decimal")]
     #[test_case("1000000", 1_000_000_u128 ; "million")]
     #[test_case("ff", 0xff_u128 ; "small hex")]
     #[test_case("1234abcd", 0x1234_abcd_u128 ; "large hex")]
+    #[test_case("0xff", 0xff_u128 ; "prefixed hex")]
     fn test_valid_numbers(input: &str, expected: u128) {
         let parsed = CairoU96::from_str(input).unwrap();
         assert_eq!(
@@ -30,6 +31,16 @@ mod tests_cairo_u96 {
         let max_value_hex = format!("{U96_MAX:x}");
         let result_hex = CairoU96::from_str(&max_value_hex).unwrap();
         assert_eq!(Felt::from(result_hex), Felt::from(U96_MAX));
+    }
+
+    #[test_case("79228162514264337593543950336" ; "max plus one")]
+    #[test_case("0x1000000000000000000000000" ; "max plus one hex")]
+    #[test_case("158456325028528675187087900671" ; "two to the 97 minus one")]
+    fn test_overflow(input: &str) {
+        assert!(matches!(
+            CairoU96::from_str(input),
+            Err(ParseCairoU96Error::Overflow)
+        ));
     }
 
     #[test_case("" ; "empty string")]
