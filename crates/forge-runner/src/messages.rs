@@ -1,6 +1,7 @@
 use std::fmt::Display;
 
 use crate::forge_config::ForgeTrackedResource;
+use crate::gas::report::ReportData;
 use crate::gas::resources::GasCalculationResources;
 use crate::test_case_summary::{
     AnyTestCaseSummary, FuzzingStatistics, GasFuzzingInfo, TestCaseSummary,
@@ -53,7 +54,7 @@ pub struct TestResultMessage {
     #[serde(skip_serializing_if = "Option::is_none")]
     fuzzer_report: Option<FuzzerReport>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    gas_report: Option<String>,
+    gas_report: Option<ReportData>,
     #[serde(skip_serializing_if = "Option::is_none")]
     msg: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -102,10 +103,7 @@ impl TestResultMessage {
 
         let (gas_usage, gas_report) = match test_result {
             AnyTestCaseSummary::Single(TestCaseSummary::Passed { gas_info, .. }) => {
-                let gas_report = gas_info
-                    .report_data
-                    .as_ref()
-                    .map(std::string::ToString::to_string);
+                let gas_report = gas_info.report_data.clone();
 
                 (Some(gas_info.gas_used), gas_report)
             }
@@ -187,7 +185,11 @@ impl Message for TestResultMessage {
             )
         });
 
-        let gas_report = self.gas_report.as_deref().unwrap_or_default();
+        let gas_report = self
+            .gas_report
+            .as_ref()
+            .map_or_default(std::string::ToString::to_string);
+
         let used_resources = self
             .used_resources
             .as_ref()

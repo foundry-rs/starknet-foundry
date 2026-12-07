@@ -112,12 +112,21 @@ fn detailed_test_result() {
     let result = test_result(&messages, name);
 
     assert_eq!(result["status"], "passed");
-    assert!(
-        result["gas_report"]
-            .as_str()
-            .unwrap()
-            .contains("increase_balance")
-    );
+    let gas_report = result["gas_report"].as_array().unwrap();
+    assert_eq!(gas_report.len(), 1);
+    let contract = &gas_report[0];
+    assert_eq!(contract["name"], "HelloStarknet");
+    assert!(contract["gas_used"]["l2_gas"].is_u64());
+
+    let functions = contract["functions"].as_array().unwrap();
+    let increase_balance = functions
+        .iter()
+        .find(|function| function["name"] == "increase_balance")
+        .expect("Missing increase_balance gas report");
+    assert_eq!(increase_balance["n_calls"], 1);
+    assert!(increase_balance["gas_stats"]["min"].is_u64());
+    assert_eq!(increase_balance["records"].as_array().unwrap().len(), 1);
+
     assert!(result["used_resources"]["sierra_gas"].is_u64());
     assert!(result["used_resources"]["vm_resources"].is_object());
     assert!(result["used_resources"]["syscalls"].is_object());
