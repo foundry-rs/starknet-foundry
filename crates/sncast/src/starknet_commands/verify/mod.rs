@@ -2,7 +2,6 @@ use crate::starknet_commands::utils::felt_or_id::{ClassHash, ContractAddress};
 use anyhow::{Context, Result, anyhow, bail};
 use camino::Utf8PathBuf;
 use clap::{Args, ValueEnum};
-use foundry_ui::OutputFormat;
 use foundry_ui::UI;
 use promptly::prompt_default;
 use scarb_metadata::PackageMetadata;
@@ -152,7 +151,7 @@ fn resolve_and_validate_contract_name(
         package,
         &BuildConfig {
             scarb_toml_path: package.manifest_path.clone(),
-            json: ui.output_format() == OutputFormat::Json,
+            json: ui.is_json(),
             profile,
         },
         ui,
