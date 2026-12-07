@@ -59,8 +59,6 @@ pub struct TestResultMessage {
     msg: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     used_resources: Option<GasCalculationResources>,
-
-    #[serde(skip)]
     tracked_resource: ForgeTrackedResource,
 }
 

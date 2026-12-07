@@ -3,7 +3,7 @@ use blockifier::execution::contract_class::TrackedResource;
 use camino::Utf8PathBuf;
 use cheatnet::runtime_extensions::forge_runtime_extension::contracts_data::ContractsData;
 use clap::ValueEnum;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::num::NonZeroU32;
@@ -47,7 +47,7 @@ pub struct ExecutionDataToSave {
     pub additional_args: Vec<OsString>,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Eq, ValueEnum)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, Eq, ValueEnum)]
 #[serde(rename_all = "kebab-case")]
 pub enum ForgeTrackedResource {
     CairoSteps,
