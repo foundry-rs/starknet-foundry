@@ -64,6 +64,7 @@ macro_rules! impl_component_container {
                 "` is included in the [`Components`]."
             )]
             #[derive(Debug, Clone, serde::Serialize)]
+            #[serde(transparent)]
             pub struct [<$variant Container>] {
                 value: Option<$ty>,
             }
@@ -95,6 +96,12 @@ macro_rules! impl_component_container {
                 #[must_use]
                 pub fn as_option(&self) -> Option<&$ty> {
                     self.value.as_ref()
+                }
+
+                #[doc = "Inner `Option::is_none` wrapper"]
+                #[must_use]
+                pub fn is_none(&self) -> bool {
+                    self.value.is_none()
                 }
             }
 
