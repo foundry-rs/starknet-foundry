@@ -4,6 +4,7 @@ use cheatnet::trace_data::{CallTrace, CallTraceNode};
 use comfy_table::presets::ASCII_FULL;
 use comfy_table::{Attribute, Cell, Color, Table};
 use debugging::ContractsDataStore;
+use serde::{Serialize, Serializer};
 use starknet_api::core::{ClassHash, EntryPointSelector};
 use starknet_api::execution_resources::GasVector;
 use std::collections::BTreeMap;
@@ -13,7 +14,8 @@ use std::fmt::Display;
 type ContractName = String;
 type Selector = String;
 
-#[derive(Debug, Clone, PartialOrd, PartialEq, Ord, Eq)]
+#[derive(Debug, Clone, PartialOrd, PartialEq, Ord, Eq, Serialize)]
+#[serde(untagged)]
 pub enum ContractId {
     LocalContract(ContractName),
     ForkedContract(ClassHash),
@@ -28,13 +30,14 @@ pub struct SingleTestGasInfo {
 #[derive(Debug, Clone, Default)]
 pub struct ReportData(BTreeMap<ContractId, ContractInfo>);
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct ContractInfo {
     pub(super) gas_used: GasVector,
+    #[serde(serialize_with = "serialize_named_reports")]
     pub(super) functions: BTreeMap<Selector, SelectorReportData>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct SelectorReportData {
     pub(super) gas_stats: GasStats,
     pub(super) n_calls: u64,
@@ -109,6 +112,30 @@ impl ReportData {
             }
         }
     }
+}
+
+impl Serialize for ReportData {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serialize_named_reports(&self.0, serializer)
+    }
+}
+
+fn serialize_named_reports<K: Serialize, V: Serialize, S: Serializer>(
+    reports: &BTreeMap<K, V>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    #[derive(Serialize)]
+    struct NamedReport<'a, K, V> {
+        name: &'a K,
+        #[serde(flatten)]
+        data: &'a V,
+    }
+
+    serializer.collect_seq(
+        reports
+            .iter()
+            .map(|(name, data)| NamedReport { name, data }),
+    )
 }
 
 impl Display for ReportData {
