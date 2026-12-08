@@ -1,9 +1,12 @@
-use indoc::indoc;
+use indoc::{formatdoc, indoc};
 use serde_json::json;
 use wiremock::matchers::{body_partial_json, method};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::helpers::{constants::URL, runner::runner};
+use shared::consts::EXPECTED_RPC_VERSION;
+use shared::test_utils::node_url::testnet_node_url_for_version;
+use shared::test_utils::output_assert::assert_stdout_contains;
 
 #[tokio::test]
 async fn test_pretty_output() {
@@ -162,4 +165,21 @@ async fn test_non_graphic_json() {
     });
 
     assert_eq!(res, expected);
+}
+
+#[tokio::test]
+async fn test_incompatible_rpc_version_warning() {
+    let node_url = testnet_node_url_for_version("v0_9");
+    let args = vec!["get", "chain-id", "--url", node_url.as_str()];
+    let snapbox = runner(&args);
+
+    let output = snapbox.assert().success();
+    println!("{}", String::from_utf8_lossy(&output.get_output().stdout));
+
+    assert_stdout_contains(
+        output,
+        formatdoc! {r"
+            [WARNING] RPC node with the url {node_url} uses incompatible version 0.9.0. Expected version: {EXPECTED_RPC_VERSION}
+        "},
+    );
 }

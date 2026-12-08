@@ -58,6 +58,7 @@ fn should_print_warning() {
         .unwrap();
 
     let output = test_runner(&temp).assert();
+    println!("{}", String::from_utf8_lossy(&output.get_output().stdout));
 
     assert_stdout_contains(
         output,
