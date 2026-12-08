@@ -94,6 +94,23 @@ You can do it by passing `block_number`, `block_hash`, `block_tag` arguments to 
 {{#include ../../listings/fork_testing/tests/overridden_name.cairo}}
 ```
 
+### Run a Test Against Multiple Blocks
+
+To run the same test on several blocks, pass a list of block numbers in the `block_numbers` argument instead of `block_number`.
+It can be used both with a fork name from `Scarb.toml` and with `url`, e.g. `#[fork(url: "http://example.com", block_numbers: [123, 456])]`.
+
+`snforge` creates a separate test for each block, named `<test_name>_block_<block_number>`.
+Each of them can be filtered and is reported like any other test.
+
+```rust
+{{#include ../../listings/fork_testing/tests/block_numbers.cairo}}
+```
+
+> 📝 **Note**
+> `block_numbers` cannot be combined with `block_number`, `block_hash` or `block_tag`.
+> Block numbers can be provided as decimal or hex numbers and must not repeat.
+> When running with `--partition`, all blocks of a test run in the same partition.
+
 ## Testing Forked Contracts
 
 Once the fork is configured, the test will run on top of the forked state, meaning that it will have access to every contract deployed on the real network.

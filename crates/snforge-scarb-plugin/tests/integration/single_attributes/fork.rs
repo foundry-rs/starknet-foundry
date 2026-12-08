@@ -165,3 +165,152 @@ fn is_used_once() {
         &[Diagnostic::error("#[fork] can only be used once per item")],
     );
 }
+
+#[test]
+fn accepts_block_numbers_with_config_name() {
+    let args = quote!(("test", block_numbers: [123, 0x1c8]));
+
+    let result = fork(args, empty_function());
+
+    assert_diagnostics(&result, &[]);
+
+    insta::assert_snapshot!(format_output(&result));
+}
+
+#[test]
+fn accepts_block_numbers_with_inline_config() {
+    let item = quote!(
+        #[should_panic]
+        fn empty_fn() {
+            let x = 1;
+        }
+    );
+    let args = quote!((url: "http://example.com", block_numbers: [1, 2, 3]));
+
+    let result = fork(args, item);
+
+    assert_diagnostics(&result, &[]);
+
+    insta::assert_snapshot!(format_output(&result));
+}
+
+#[test]
+fn block_numbers_with_single_block_id() {
+    let args = quote!(("test", block_numbers: [1, 2], block_number: 3));
+
+    let result = fork(args, empty_function());
+
+    assert_diagnostics(
+        &result,
+        &[Diagnostic::error(
+            "#[fork] unexpected argument(s): <block_number>",
+        )],
+    );
+}
+
+#[test]
+fn block_numbers_without_url() {
+    let args = quote!((block_numbers: [1, 2]));
+
+    let result = fork(args, empty_function());
+
+    assert_diagnostics(&result, &[Diagnostic::error("<url> argument is missing")]);
+}
+
+#[test]
+fn block_numbers_with_invalid_url() {
+    let args = quote!((url: "invalid url", block_numbers: [1, 2]));
+
+    let result = fork(args, empty_function());
+
+    assert_diagnostics(
+        &result,
+        &[Diagnostic::error("#[fork] <url> is not a valid url")],
+    );
+}
+
+#[test]
+fn block_numbers_not_a_list() {
+    let args = quote!(("test", block_numbers: 1));
+
+    let result = fork(args, empty_function());
+
+    assert_diagnostics(
+        &result,
+        &[Diagnostic::error(
+            "#[fork] <block_numbers> should be a list of number literals, e.g. [123, 456]",
+        )],
+    );
+}
+
+#[test]
+fn block_numbers_empty() {
+    let args = quote!(("test", block_numbers: []));
+
+    let result = fork(args, empty_function());
+
+    assert_diagnostics(
+        &result,
+        &[Diagnostic::error(
+            "#[fork] <block_numbers> must contain at least one block number",
+        )],
+    );
+}
+
+#[test]
+fn block_numbers_not_numbers() {
+    let args = quote!(("test", block_numbers: [1, latest]));
+
+    let result = fork(args, empty_function());
+
+    assert_diagnostics(
+        &result,
+        &[Diagnostic::error(
+            "#[fork] <block_numbers> should be number literal",
+        )],
+    );
+}
+
+#[test]
+fn block_numbers_duplicated() {
+    let args = quote!(("test", block_numbers: [16, 0x10]));
+
+    let result = fork(args, empty_function());
+
+    assert_diagnostics(
+        &result,
+        &[Diagnostic::error(
+            "#[fork] <block_numbers> contains duplicated block number: 16",
+        )],
+    );
+}
+
+#[test]
+fn block_numbers_too_large() {
+    let args = quote!(("test", block_numbers: [0x10000000000000000]));
+
+    let result = fork(args, empty_function());
+
+    assert_diagnostics(
+        &result,
+        &[Diagnostic::error(
+            "#[fork] <block_numbers> contains invalid block number: 18446744073709551616, expected a value between 0 and 18446744073709551615",
+        )],
+    );
+}
+
+#[test]
+fn block_numbers_is_used_once() {
+    let item = quote!(
+        #[fork("other")]
+        fn empty_fn() {}
+    );
+    let args = quote!(("name", block_numbers: [1, 2]));
+
+    let result = fork(args, item);
+
+    assert_diagnostics(
+        &result,
+        &[Diagnostic::error("#[fork] can only be used once per item")],
+    );
+}

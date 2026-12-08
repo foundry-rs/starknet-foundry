@@ -31,10 +31,24 @@ pub struct OverriddenForkConfig {
 }
 
 #[derive(Drop, Serde)]
+pub struct InlineForEachBlockForkConfig {
+    pub url: ByteArray,
+    pub block_numbers: Array<felt252>,
+}
+
+#[derive(Drop, Serde)]
+pub struct OverriddenForEachBlockForkConfig {
+    pub name: ByteArray,
+    pub block_numbers: Array<felt252>,
+}
+
+#[derive(Drop, Serde)]
 pub enum ForkConfig {
     Inline: InlineForkConfig,
     Named: ByteArray,
     Overridden: OverriddenForkConfig,
+    InlineForEachBlock: InlineForEachBlockForkConfig,
+    OverriddenForEachBlock: OverriddenForEachBlockForkConfig,
 }
 
 #[derive(Drop, Serde)]

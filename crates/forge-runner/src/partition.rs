@@ -3,6 +3,7 @@ use std::num::NonZeroUsize;
 use std::str::FromStr;
 use std::sync::Arc;
 
+use crate::package_tests::per_block::strip_block_suffix;
 use crate::package_tests::raw::TestTargetRaw;
 use crate::package_tests::with_config_resolved::sanitize_test_case_name;
 use crate::scarb::load_test_artifacts;
@@ -48,8 +49,14 @@ impl PartitionConfig {
                 partition,
                 partition_map,
             } => {
+                // The map is built from compiled tests, so a test split per block is found by
+                // the name it had before the split. All its blocks go to the same partition.
                 let idx = partition_map
                     .get_assigned_index(sanitized_name)
+                    .or_else(|| {
+                        strip_block_suffix(sanitized_name)
+                            .and_then(|name| partition_map.get_assigned_index(name))
+                    })
                     .expect("Partition map must contain all test cases");
                 idx == partition.index()
             }

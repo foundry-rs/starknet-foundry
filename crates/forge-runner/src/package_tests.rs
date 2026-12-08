@@ -21,6 +21,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use universal_sierra_compiler_api::representation::RawCasmProgram;
 
+pub mod per_block;
 pub mod raw;
 pub mod with_config;
 pub mod with_config_resolved;
