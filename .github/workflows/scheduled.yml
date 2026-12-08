@@ -1,6 +1,10 @@
 name: Scheduled
 
 on:
+  # TODO: temporary for testing, remove
+  push:
+    branches:
+      - ddoktorski/4615-ci-test-run-without-token
   pull_request:
     paths:
       - scripts/get_scarb_versions.sh
@@ -186,7 +190,8 @@ jobs:
   publish-plugin:
     needs: [ get-version, build-plugin-binaries ]
     # Skip publishing on dependabot PRs with action updates.
-    if: github.event_name != 'pull_request' || github.actor != 'dependabot[bot]'
+    # TODO: temporary for testing, remove `&& github.event_name != 'push'`
+    if: (github.event_name != 'pull_request' || github.actor != 'dependabot[bot]') && github.event_name != 'push'
     uses: ./.github/workflows/_publish-plugin.yml
     secrets: inherit
     with:
