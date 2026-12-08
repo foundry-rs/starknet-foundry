@@ -1,4 +1,5 @@
 use crate::package_tests::TestCase;
+use crate::package_tests::per_block::{strip_block_suffix, strip_partial_block_suffix};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NameFilter {
@@ -28,6 +29,24 @@ impl NameFilter {
             Self::All => true,
             Self::Match(filter) => sanitized_name.contains(filter),
             Self::ExactMatch(name) => sanitized_name == name,
+        }
+    }
+
+    /// Whether the test may match the filter once it is split per block (see
+    /// [`crate::package_tests::per_block`]). That is only known after its config is collected,
+    /// so it also accepts tests that match after adding `_block_<N>` to their names.
+    #[must_use]
+    pub fn may_match_before_split_per_block(&self, sanitized_name: &str) -> bool {
+        if self.matches(sanitized_name) {
+            return true;
+        }
+
+        match self {
+            Self::All => true,
+            // The filter can start anywhere in the test name, but has to reach its end.
+            Self::Match(filter) => strip_partial_block_suffix(filter)
+                .is_some_and(|base| sanitized_name.ends_with(base)),
+            Self::ExactMatch(name) => strip_block_suffix(name) == Some(sanitized_name),
         }
     }
 }
@@ -79,5 +98,29 @@ mod tests {
     fn name_filter_exact_match_uses_equality() {
         assert!(NameFilter::ExactMatch("pkg::test".to_string()).matches("pkg::test"));
         assert!(!NameFilter::ExactMatch("pkg::test".to_string()).matches("pkg::test_case"));
+    }
+
+    #[test]
+    fn name_filter_may_match_test_before_split_per_block() {
+        let matches = |filter: &str| {
+            NameFilter::Match(filter.to_string()).may_match_before_split_per_block("pkg::foo")
+        };
+
+        assert!(matches("foo"));
+        assert!(matches("foo_block_12"));
+        assert!(matches("oo_block_"));
+        assert!(matches("_block_1"));
+        assert!(!matches("fo_block_12"));
+        assert!(!matches("foo_block_12x"));
+        assert!(!matches("bar_block_12"));
+
+        let exact = |filter: &str| {
+            NameFilter::ExactMatch(filter.to_string()).may_match_before_split_per_block("pkg::foo")
+        };
+
+        assert!(exact("pkg::foo"));
+        assert!(exact("pkg::foo_block_12"));
+        assert!(!exact("pkg::foo_block_"));
+        assert!(!exact("foo_block_12"));
     }
 }

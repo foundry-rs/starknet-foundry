@@ -130,6 +130,9 @@ fn replace_id_with_params(
 
             Ok(InlineForkConfig { url, block })
         }
+        RawForkConfig::InlineForEachBlock(_) | RawForkConfig::OverriddenForEachBlock(_) => {
+            unreachable!("tests with multiple fork blocks are split per block before resolving")
+        }
     }
 }
 

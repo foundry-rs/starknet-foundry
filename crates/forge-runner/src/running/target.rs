@@ -3,6 +3,7 @@ use crate::{
     forge_config::ForgeTrackedResource,
     package_tests::{
         TestDetails, TestTargetLocation,
+        per_block::split_per_block,
         raw::TestTargetRaw,
         with_config::{TestCaseWithConfig, TestTargetWithConfig},
         with_config_resolved::sanitize_test_case_name,
@@ -94,8 +95,12 @@ pub fn prepare_test_target(
                 &casm_program,
                 *tracked_resource,
             )
+            .map(split_per_block)
         })
-        .collect::<Result<_>>()?;
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .flatten()
+        .collect();
 
     Ok(PrepareTestTargetResult {
         target: Some(TestTargetWithConfig {
@@ -117,7 +122,7 @@ fn collect_matched_cases(
 ) -> (Vec<MatchedTestCase>, usize) {
     match name_filter {
         NameFilter::ExactMatch(_) => {
-            let mut matched_case = None;
+            let mut matched_cases = vec![];
             let mut filtered_out_count = 0;
 
             for case in executables {
@@ -128,8 +133,8 @@ fn collect_matched_cases(
                     .into();
                 let sanitized_name = sanitize_test_case_name(&raw_name);
 
-                if name_filter.matches(&sanitized_name) {
-                    matched_case = Some(MatchedTestCase {
+                if name_filter.may_match_before_split_per_block(&sanitized_name) {
+                    matched_cases.push(MatchedTestCase {
                         id: case.id,
                         name: raw_name,
                     });
@@ -138,7 +143,7 @@ fn collect_matched_cases(
                 }
             }
 
-            (matched_case.into_iter().collect(), filtered_out_count)
+            (matched_cases, filtered_out_count)
         }
         NameFilter::Match(_) => {
             let mut matched_cases = vec![];
@@ -152,7 +157,7 @@ fn collect_matched_cases(
                     .into();
                 let sanitized_name = sanitize_test_case_name(&debug_name);
 
-                if name_filter.matches(&sanitized_name) {
+                if name_filter.may_match_before_split_per_block(&sanitized_name) {
                     matched_cases.push(MatchedTestCase {
                         id: case.id,
                         name: debug_name,

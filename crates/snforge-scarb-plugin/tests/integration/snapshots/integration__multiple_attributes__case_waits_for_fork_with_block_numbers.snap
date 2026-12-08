@@ -1,7 +1,0 @@
----
-source: tests/integration/multiple_attributes.rs
-expression: format_output(&result)
----
-#[fork("test", block_numbers: [1, 2])]
-#[test_case(1)]
-fn test_add(x: felt252) {}

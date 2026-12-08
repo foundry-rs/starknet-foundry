@@ -109,6 +109,7 @@ Each of them can be filtered and is reported like any other test.
 > 📝 **Note**
 > `block_numbers` cannot be combined with `block_number`, `block_hash` or `block_tag`.
 > Block numbers can be provided as decimal or hex numbers and must not repeat.
+> When running with `--partition`, all blocks of a test run in the same partition.
 
 ## Testing Forked Contracts
 

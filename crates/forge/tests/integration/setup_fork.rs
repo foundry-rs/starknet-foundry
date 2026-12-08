@@ -524,7 +524,7 @@ fn fork_block_numbers() {
         formatdoc!(
             r#"
             #[test]
-            #[fork(url: "{node_rpc_url}", block_numbers: [54060, 54061])]
+            #[fork(url: "{testnet_node_url}", block_numbers: [54060, 54061])]
             fn fork_block_numbers() {{
                 let block_number = starknet::get_block_info().unbox().block_number;
                 panic!("block number: {{block_number}}");
@@ -532,7 +532,7 @@ fn fork_block_numbers() {
 
             #[test_case(1)]
             #[test_case(2)]
-            #[fork(url: "{node_rpc_url}", block_numbers: [54060, 54061])]
+            #[fork(url: "{testnet_node_url}", block_numbers: [54060, 54061])]
             #[fuzzer(runs: 3)]
             #[test]
             fn fork_block_numbers_with_test_case(x: u8) {{
@@ -540,7 +540,7 @@ fn fork_block_numbers() {
                 assert!(block_number == 54060 || block_number == 54061);
             }}
         "#,
-            node_rpc_url = node_rpc_url()
+            testnet_node_url = testnet_node_url()
         )
         .as_str()
     );
@@ -563,12 +563,12 @@ fn fork_block_numbers() {
         [
             ("fork_block_numbers_block_54060", false),
             ("fork_block_numbers_block_54061", false),
+            ("fork_block_numbers_with_test_case_1_block_54060", true),
+            ("fork_block_numbers_with_test_case_1_block_54061", true),
+            ("fork_block_numbers_with_test_case_2_block_54060", true),
+            ("fork_block_numbers_with_test_case_2_block_54061", true),
             ("fork_block_numbers_with_test_case_block_54060", true),
-            ("fork_block_numbers_with_test_case_block_54060_1", true),
-            ("fork_block_numbers_with_test_case_block_54060_2", true),
             ("fork_block_numbers_with_test_case_block_54061", true),
-            ("fork_block_numbers_with_test_case_block_54061_1", true),
-            ("fork_block_numbers_with_test_case_block_54061_2", true),
         ]
         .map(|(name, passed)| (name.to_string(), passed))
     );
