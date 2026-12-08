@@ -320,7 +320,7 @@ pub enum ExitStatus {
 pub fn main_execution(cli: Cli, ui: Arc<UI>) -> Result<ExitStatus> {
     match cli.subcommand {
         ForgeSubcommand::New { args } => {
-            new::new(args)?;
+            new::new(args, &ui)?;
             Ok(ExitStatus::Success)
         }
         ForgeSubcommand::Clean { args } => {
