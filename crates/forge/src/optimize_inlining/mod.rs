@@ -61,8 +61,7 @@ pub fn optimize_inlining(
     let optimization_result = optimizer.optimize(args, cores, ui);
 
     ui.print_blank_line();
-    ui.println(&"Optimization Results:".to_string());
-    optimizer.print_results_table(ui);
+    ui.println(&optimizer);
 
     let workspace_name = workspace_root
         .file_name()
