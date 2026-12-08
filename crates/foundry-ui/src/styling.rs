@@ -147,6 +147,17 @@ impl OutputBuilder {
     }
 
     #[must_use]
+    pub fn if_ok<F, T, E>(mut self, result: Result<&T, &E>, f: F) -> Self
+    where
+        F: FnOnce(Self, &T) -> Self,
+    {
+        if let Ok(value) = result {
+            self = f(self, value);
+        }
+        self
+    }
+
+    #[must_use]
     pub fn padded_felt_field(self, label: &str, felt: &Felt) -> Self {
         self.field(label, &felt.to_fixed_hex_string())
     }

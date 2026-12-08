@@ -1,13 +1,30 @@
-use super::common::runner::{setup_package, test_runner};
+use super::common::runner::{runner, setup_package, test_runner};
 use indoc::indoc;
-use serde_json::Value;
+use serde_json::{Value, json};
 use shared::test_utils::output_assert::assert_stdout_contains;
+
+const OPTIMIZE_INLINING_ARGS: &[&str] = &[
+    "--json",
+    "optimize-inlining",
+    "--exact",
+    "simple_package_integrationtest::contract::call_and_invoke",
+    "--contracts",
+    "HelloStarknet",
+];
 
 fn json_messages(stdout: &[u8]) -> Vec<Value> {
     stdout
         .split(|&byte| byte == b'\n')
         .filter_map(|line| serde_json::from_slice(line).ok())
         .collect()
+}
+
+#[track_caller]
+fn optimization_results(messages: &[Value]) -> &[Value] {
+    messages
+        .iter()
+        .find_map(|message| message["results"].as_array())
+        .expect("Missing JSON optimization results")
 }
 
 #[track_caller]
@@ -223,5 +240,83 @@ fn command_error() {
     assert_stdout_contains(
         output,
         r#"{"message":{"message":"Failed to find any packages matching the specified filter[..]"},"message_type":"error"}"#,
+    );
+}
+
+#[test]
+fn optimize_inlining_results() {
+    let temp = setup_package("simple_package");
+    let output = runner(&temp)
+        .env("SCARB_UI_VERBOSITY", "quiet")
+        .args(OPTIMIZE_INLINING_ARGS)
+        .args([
+            "--min-threshold",
+            "0",
+            "--max-threshold",
+            "25",
+            "--step",
+            "25",
+        ])
+        .assert()
+        .success();
+
+    let messages = json_messages(&output.get_output().stdout);
+    let results = optimization_results(&messages);
+    assert_eq!(results.len(), 2);
+    let gas_reports: Vec<_> = messages
+        .iter()
+        .filter_map(|message| message.get("gas_usage"))
+        .collect();
+    assert_eq!(gas_reports.len(), results.len());
+
+    for ((result, gas), threshold) in results.iter().zip(gas_reports).zip([0, 25]) {
+        assert_eq!(result["threshold"], threshold);
+        assert_eq!(result["tests_passed"], true);
+        assert!(result.get("error").is_none());
+        assert!(result["max_contract_size"].as_u64().unwrap() > 0);
+        assert!(result["contract_code_l2_gas"].as_u64().unwrap() > 0);
+        assert_eq!(
+            result["total_gas"],
+            json!({
+                "l1": gas["l1_gas"].as_f64().unwrap(),
+                "l1_data": gas["l1_data_gas"].as_f64().unwrap(),
+                "l2": gas["l2_gas"].as_f64().unwrap(),
+            })
+        );
+    }
+}
+
+#[test]
+fn optimize_inlining_rejected_threshold() {
+    let temp = setup_package("simple_package");
+    let output = runner(&temp)
+        .env("SCARB_UI_VERBOSITY", "quiet")
+        .args(OPTIMIZE_INLINING_ARGS)
+        .args([
+            "--min-threshold",
+            "0",
+            "--max-threshold",
+            "0",
+            "--max-contract-program-len",
+            "1",
+        ])
+        .assert()
+        .code(2);
+
+    let messages = json_messages(&output.get_output().stdout);
+    let [result] = optimization_results(&messages) else {
+        panic!("Expected one optimization result");
+    };
+    assert_eq!(result["threshold"], 0);
+    assert_eq!(result["tests_passed"], false);
+    assert_eq!(
+        result["total_gas"],
+        json!({ "l1": 0.0, "l1_data": 0.0, "l2": 0.0 })
+    );
+    assert!(
+        result["error"]
+            .as_str()
+            .unwrap()
+            .contains("exceeds limit 1")
     );
 }
