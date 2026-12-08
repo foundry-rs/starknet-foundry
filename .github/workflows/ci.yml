@@ -41,6 +41,8 @@ jobs:
     # `native-api` is also excluded as there are no tests and it requires extra setup to compile.
     name: Workspace Tests
     runs-on: ubuntu-latest
+    env:
+      PATHFINDER_CI_TOKEN: ${{ secrets.PATHFINDER_CI_TOKEN }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: $/.github/actions/setup-tools
@@ -53,6 +55,8 @@ jobs:
     name: Cheatnet Tests (native)
     # LLVM 19 packages used by cairo-native are not compatible with Ubuntu 26.
     runs-on: ubuntu-24.04
+    env:
+      PATHFINDER_CI_TOKEN: ${{ secrets.PATHFINDER_CI_TOKEN }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: $/.github/actions/setup-tools
@@ -111,6 +115,8 @@ jobs:
   test-forge-integration:
     name: Test Forge / Integration Tests
     runs-on: [ ubuntu-latest ]
+    env:
+      PATHFINDER_CI_TOKEN: ${{ secrets.PATHFINDER_CI_TOKEN }}
     needs: [ build-test-forge-nextest-archive ]
     strategy:
       fail-fast: false
@@ -134,6 +140,8 @@ jobs:
   test-forge-integration-native:
     name: Test Forge / Integration Tests (native)
     runs-on: [ ubuntu-latest ]
+    env:
+      PATHFINDER_CI_TOKEN: ${{ secrets.PATHFINDER_CI_TOKEN }}
     needs: [ build-test-forge-nextest-archive-native ]
     strategy:
       fail-fast: false
@@ -157,6 +165,8 @@ jobs:
   test-forge-e2e:
     name: Test Forge / E2E Tests
     runs-on: ubuntu-latest
+    env:
+      PATHFINDER_CI_TOKEN: ${{ secrets.PATHFINDER_CI_TOKEN }}
     needs: [ build-test-forge-nextest-archive ]
     strategy:
       fail-fast: false
@@ -214,6 +224,8 @@ jobs:
   test-forge-e2e-native:
     name: Test Forge / E2E Tests (native)
     runs-on: ubuntu-latest
+    env:
+      PATHFINDER_CI_TOKEN: ${{ secrets.PATHFINDER_CI_TOKEN }}
     needs: [ build-test-forge-nextest-archive-native ]
     strategy:
       fail-fast: false
@@ -272,6 +284,8 @@ jobs:
     if: github.event_name == 'push'
     name: Test Forge / E2E Snap (Scarb ${{ matrix.version }})
     runs-on: ubuntu-latest
+    env:
+      PATHFINDER_CI_TOKEN: ${{ secrets.PATHFINDER_CI_TOKEN }}
     needs: get-scarb-versions
     strategy:
       fail-fast: false
@@ -379,6 +393,8 @@ jobs:
   test-cast:
     name: Test Cast
     runs-on: ubuntu-latest
+    env:
+      PATHFINDER_CI_TOKEN: ${{ secrets.PATHFINDER_CI_TOKEN }}
     needs: [ build-test-cast-nextest-archive ]
     strategy:
       fail-fast: false
@@ -403,6 +419,8 @@ jobs:
   test-ledger:
     name: Test Ledger
     runs-on: ubuntu-latest
+    env:
+      PATHFINDER_CI_TOKEN: ${{ secrets.PATHFINDER_CI_TOKEN }}
     container: ghcr.io/ledgerhq/ledger-app-builder/ledger-app-dev-tools:5.3.16
 
     steps:
