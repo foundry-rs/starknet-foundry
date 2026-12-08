@@ -1,6 +1,4 @@
-use crate::helpers::constants::{
-    CONTRACTS_DIR, MAP_CONTRACT_CLASS_HASH_SEPOLIA, SEPOLIA_RPC_URL, URL,
-};
+use crate::helpers::constants::{CONTRACTS_DIR, MAP_CONTRACT_CLASS_HASH_SEPOLIA, URL};
 use crate::helpers::fixtures::{
     create_and_deploy_oz_account, duplicate_contract_directory_with_salt, get_accounts_path,
     join_tempdirs,
@@ -10,6 +8,7 @@ use crate::helpers::runner::runner;
 use configuration::test_utils::copy_config_to_tempdir;
 use indoc::indoc;
 use scarb_api::ScarbCommand;
+use shared::test_utils::node_url::testnet_node_url;
 use shared::test_utils::output_assert::{assert_stderr_contains, assert_stdout_contains};
 use starknet_rust::core::types::contract::SierraClass;
 use std::fs;
@@ -24,6 +23,7 @@ async fn test_happy_case() {
     let temp_dir = tempdir().expect("Unable to create a temporary directory");
     let accounts_json_path = get_accounts_path("tests/data/accounts/accounts.json");
 
+    let testnet_url = testnet_node_url();
     let args = vec![
         "--accounts-file",
         accounts_json_path.as_str(),
@@ -33,7 +33,7 @@ async fn test_happy_case() {
         "--class-hash",
         EXAMPLE_CONTRACT_CLASS_HASH_SEPOLIA,
         "--source-url",
-        SEPOLIA_RPC_URL,
+        testnet_url.as_str(),
         "--url",
         URL,
     ];
@@ -66,6 +66,7 @@ async fn test_happy_case_with_block_id() {
     let example_b_contract_class_hash_sepolia =
         "0x056c86d7cb232aacd0218e3879577814cddb91527d8898fb4355dd221099a276";
 
+    let testnet_url = testnet_node_url();
     let args = vec![
         "--accounts-file",
         accounts_json_path.as_str(),
@@ -75,7 +76,7 @@ async fn test_happy_case_with_block_id() {
         "--class-hash",
         example_b_contract_class_hash_sepolia,
         "--source-url",
-        SEPOLIA_RPC_URL,
+        testnet_url.as_str(),
         "--url",
         URL,
         "--block-id",
@@ -107,6 +108,7 @@ async fn test_dry_run() {
     let temp_dir = tempdir().expect("Unable to create a temporary directory");
     let accounts_json_path = get_accounts_path("tests/data/accounts/accounts.json");
 
+    let testnet_url = testnet_node_url();
     let args = vec![
         "--accounts-file",
         accounts_json_path.as_str(),
@@ -116,7 +118,7 @@ async fn test_dry_run() {
         "--class-hash",
         EXAMPLE_CONTRACT_CLASS_HASH_SEPOLIA,
         "--source-url",
-        SEPOLIA_RPC_URL,
+        testnet_url.as_str(),
         "--url",
         URL,
         "--dry-run",
@@ -142,6 +144,7 @@ async fn test_dry_run_detailed() {
     let temp_dir = tempdir().expect("Unable to create a temporary directory");
     let accounts_json_path = get_accounts_path("tests/data/accounts/accounts.json");
 
+    let testnet_url = testnet_node_url();
     let args = vec![
         "--accounts-file",
         accounts_json_path.as_str(),
@@ -151,7 +154,7 @@ async fn test_dry_run_detailed() {
         "--class-hash",
         EXAMPLE_CONTRACT_CLASS_HASH_SEPOLIA,
         "--source-url",
-        SEPOLIA_RPC_URL,
+        testnet_url.as_str(),
         "--url",
         URL,
         "--dry-run",
@@ -183,6 +186,7 @@ async fn test_contract_already_declared() {
     let temp_dir = tempdir().expect("Unable to create a temporary directory");
     let accounts_json_path = get_accounts_path("tests/data/accounts/accounts.json");
 
+    let testnet_url = testnet_node_url();
     let args = vec![
         "--accounts-file",
         accounts_json_path.as_str(),
@@ -192,7 +196,7 @@ async fn test_contract_already_declared() {
         "--class-hash",
         MAP_CONTRACT_CLASS_HASH_SEPOLIA,
         "--source-url",
-        SEPOLIA_RPC_URL,
+        testnet_url.as_str(),
         "--url",
         URL,
     ];
@@ -214,6 +218,7 @@ async fn test_class_hash_does_not_exist_on_source_network() {
     let temp_dir = tempdir().expect("Unable to create a temporary directory");
     let accounts_json_path = get_accounts_path("tests/data/accounts/accounts.json");
 
+    let testnet_url = testnet_node_url();
     let args = vec![
         "--accounts-file",
         accounts_json_path.as_str(),
@@ -223,7 +228,7 @@ async fn test_class_hash_does_not_exist_on_source_network() {
         "--class-hash",
         "0x1",
         "--source-url",
-        SEPOLIA_RPC_URL,
+        testnet_url.as_str(),
         "--url",
         URL,
     ];
@@ -625,6 +630,7 @@ async fn test_declare_from_with_alias() {
     let temp_dir = copy_config_to_tempdir("tests/data/files/snfoundry_aliases.toml", None);
     let accounts_json_path = get_accounts_path("tests/data/accounts/accounts.json");
 
+    let testnet_url = testnet_node_url();
     let args = vec![
         "--accounts-file",
         accounts_json_path.as_str(),
@@ -634,7 +640,7 @@ async fn test_declare_from_with_alias() {
         "--class-hash",
         "@example-class",
         "--source-url",
-        SEPOLIA_RPC_URL,
+        testnet_url.as_str(),
         // Note: this avoids "already declared" error caused by happy tests
         "--dry-run",
     ];
@@ -659,6 +665,7 @@ async fn test_declare_from_with_unknown_alias() {
     let temp_dir = copy_config_to_tempdir("tests/data/files/snfoundry_aliases.toml", None);
     let accounts_json_path = get_accounts_path("tests/data/accounts/accounts.json");
 
+    let testnet_url = testnet_node_url();
     let args = vec![
         "--accounts-file",
         accounts_json_path.as_str(),
@@ -668,7 +675,7 @@ async fn test_declare_from_with_unknown_alias() {
         "--class-hash",
         "@unknown",
         "--source-url",
-        SEPOLIA_RPC_URL,
+        testnet_url.as_str(),
     ];
 
     let snapbox = runner(&args).current_dir(temp_dir.path());

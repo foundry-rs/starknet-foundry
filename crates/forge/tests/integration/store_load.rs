@@ -3,7 +3,7 @@ use crate::utils::running_tests::run_test_case;
 use crate::utils::test_case;
 use forge_runner::forge_config::ForgeTrackedResource;
 use indoc::{formatdoc, indoc};
-use shared::test_utils::node_url::node_rpc_url;
+use shared::test_utils::node_url::testnet_node_url;
 use std::path::Path;
 
 #[test]
@@ -593,7 +593,7 @@ fn fork_store_load() {
                 assert(balance == 100, 'Balance should be 100');
             }}
         "#,
-        node_rpc_url()
+        testnet_node_url()
     ).as_str());
 
     let result = run_test_case(&test, ForgeTrackedResource::CairoSteps);
