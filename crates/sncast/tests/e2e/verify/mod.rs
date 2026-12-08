@@ -130,6 +130,6 @@ async fn test_json_output_requires_confirmation() {
 
     assert_stderr_contains(
         output,
-        r#"{"command":"verify","error":"--confirm_verification is required with --json","type":"error"}"#,
+        r#"{"command":"verify","error":"--confirm-verification is required with --json","type":"error"}"#,
     );
 }
