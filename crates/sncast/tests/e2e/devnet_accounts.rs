@@ -1,7 +1,8 @@
-use crate::helpers::constants::{MAP_CONTRACT_ADDRESS_SEPOLIA, SEPOLIA_RPC_URL, URL};
+use crate::helpers::constants::{MAP_CONTRACT_ADDRESS_SEPOLIA, URL};
 use crate::helpers::fixtures::copy_file;
 use crate::helpers::runner::runner;
 use indoc::indoc;
+use shared::test_utils::node_url::testnet_node_url;
 use shared::test_utils::output_assert::{assert_stderr_contains, assert_stdout_contains};
 use tempfile::tempdir;
 use test_case::test_case;
@@ -159,12 +160,13 @@ pub async fn account_name_already_exists() {
 pub async fn use_devnet_account_with_network_not_being_devnet() {
     let temp_dir = tempdir().expect("Unable to create a temporary directory");
 
+    let testnet_url = testnet_node_url();
     let args = vec![
         "--account",
         "devnet-6",
         "invoke",
         "--url",
-        SEPOLIA_RPC_URL,
+        testnet_url.as_str(),
         "--contract-address",
         MAP_CONTRACT_ADDRESS_SEPOLIA,
         "--function",
@@ -179,7 +181,7 @@ pub async fn use_devnet_account_with_network_not_being_devnet() {
     assert_stderr_contains(
         output,
         format!(
-            "Error: Node at {SEPOLIA_RPC_URL} is not responding to the Devnet health check (GET `/is_alive`). It may not be a Devnet instance or it may be down."
+            "Error: Node at {testnet_url} is not responding to the Devnet health check (GET `/is_alive`). It may not be a Devnet instance or it may be down."
         ),
     );
 }

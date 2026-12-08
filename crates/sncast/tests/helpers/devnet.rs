@@ -1,11 +1,12 @@
 use crate::helpers::constants::{
-    DEVNET_ACCOUNTS_NUMBER, DEVNET_FORK_BLOCK_NUMBER, DEVNET_SEED, SEPOLIA_RPC_URL, URL,
+    DEVNET_ACCOUNTS_NUMBER, DEVNET_FORK_BLOCK_NUMBER, DEVNET_SEED, URL,
 };
 use crate::helpers::fixtures::{
     deploy_braavos_account, deploy_cairo_0_account, deploy_keystore_account,
     deploy_latest_oz_account, deploy_ready_account,
 };
 use shared::test_utils::nextest::is_nextest;
+use shared::test_utils::node_url::testnet_node_url;
 use std::net::TcpStream;
 use std::process::{Command, Stdio};
 use std::string::ToString;
@@ -65,7 +66,7 @@ fn start_devnet() {
             "--state-archive-capacity",
             "full",
             "--fork-network",
-            SEPOLIA_RPC_URL,
+            testnet_node_url().as_str(),
             "--fork-block",
             &DEVNET_FORK_BLOCK_NUMBER.to_string(),
             "--initial-balance",

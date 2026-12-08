@@ -3,7 +3,7 @@ use assert_fs::fixture::{FileWriteStr, PathChild};
 use axum::{Router, extract::Query, response::Redirect, routing::any};
 use indoc::formatdoc;
 use shared::consts::EXPECTED_RPC_VERSION;
-use shared::test_utils::node_url::node_url;
+use shared::test_utils::node_url::testnet_node_url_for_version;
 use shared::test_utils::output_assert::assert_stdout_contains;
 use std::sync::LazyLock;
 use std::{thread::sleep, time::Duration};
@@ -40,8 +40,7 @@ fn setup_redirect_server() {
 #[test]
 fn should_print_warning() {
     let temp = setup_package("empty");
-    let mut node_url = node_url();
-    node_url.set_path("rpc/v0_9");
+    let node_url = testnet_node_url_for_version("v0_9");
 
     temp.child("tests/test.cairo")
         .write_str(
@@ -78,8 +77,7 @@ fn should_print_warning() {
 #[test]
 fn should_dedup_urls() {
     let temp = setup_package("empty");
-    let mut node_url = node_url();
-    node_url.set_path("rpc/v0_9");
+    let node_url = testnet_node_url_for_version("v0_9");
 
     temp.child("tests/test.cairo")
         .write_str(
@@ -123,8 +121,7 @@ fn should_print_foreach() {
     setup_redirect_server();
 
     let temp = setup_package("empty");
-    let mut node_url = node_url();
-    node_url.set_path("rpc/v0_9");
+    let node_url = testnet_node_url_for_version("v0_9");
 
     temp.child("tests/test.cairo")
         .write_str(

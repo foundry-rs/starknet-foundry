@@ -263,7 +263,8 @@ impl ForkCache {
     }
 }
 
-fn cache_file_path_from_fork_config(
+#[must_use]
+pub fn cache_file_path_from_fork_config(
     url: &Url,
     BlockNumber(block_number): BlockNumber,
     cache_dir: &Utf8Path,
