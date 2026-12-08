@@ -1,4 +1,4 @@
-use foundry_ui::{Message, OutputFormat, UI};
+use foundry_ui::{Message, UI};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -123,7 +123,7 @@ where
     F: FnOnce(T) -> W,
 {
     // TODO(#3960) Add better handling for no JSON output
-    if ui.output_format() == OutputFormat::Json && message.json() == Value::Null {
+    if ui.is_json() && message.json() == Value::Null {
         return;
     }
 

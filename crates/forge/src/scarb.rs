@@ -48,11 +48,12 @@ pub fn build_artifacts_with_scarb(
     features: FeaturesSpec,
     profile: ProfileSpec,
     no_optimization: bool,
+    json: bool,
 ) -> Result<()> {
     if no_optimization {
-        build_contracts_with_scarb(filter.clone(), features.clone(), profile.clone())?;
+        build_contracts_with_scarb(filter.clone(), features.clone(), profile.clone(), json)?;
     }
-    build_test_artifacts_with_scarb(filter, features, profile)?;
+    build_test_artifacts_with_scarb(filter, features, profile, json)?;
     Ok(())
 }
 
@@ -60,12 +61,14 @@ fn build_contracts_with_scarb(
     filter: PackagesFilter,
     features: FeaturesSpec,
     profile: ProfileSpec,
+    json: bool,
 ) -> Result<()> {
     ScarbCommand::new_with_stdio()
         .arg("build")
         .packages_filter(filter)
         .features(features)
         .profile(profile)
+        .json(json)
         .run()
         .context("Failed to build contracts with Scarb")?;
     Ok(())
@@ -75,6 +78,7 @@ fn build_test_artifacts_with_scarb(
     filter: PackagesFilter,
     features: FeaturesSpec,
     profile: ProfileSpec,
+    json: bool,
 ) -> Result<()> {
     ScarbCommand::new_with_stdio()
         .arg("build")
@@ -82,6 +86,7 @@ fn build_test_artifacts_with_scarb(
         .packages_filter(filter)
         .features(features)
         .profile(profile)
+        .json(json)
         .run()
         .context("Failed to build test artifacts with Scarb")?;
     Ok(())

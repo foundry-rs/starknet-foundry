@@ -1,7 +1,6 @@
 use anyhow::{Context, Result, anyhow};
 use clap::Args;
 use conversions::IntoConv;
-use foundry_ui::OutputFormat;
 use foundry_ui::UI;
 use scarb_metadata::PackageMetadata;
 use shared::rpc::get_starknet_version;
@@ -108,7 +107,7 @@ pub async fn declare(
         &package,
         &BuildConfig {
             scarb_toml_path,
-            json: ui.output_format() == OutputFormat::Json,
+            json: ui.is_json(),
             profile: config.scarb_profile.clone(),
         },
         ui,
