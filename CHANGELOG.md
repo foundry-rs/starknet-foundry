@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Forge
+
+#### Changed
+
+- Fork cache file names no longer include the query and fragment of the fork URL.
+
 ## [0.65.0] - 2026-11-27
 
 ### Forge
