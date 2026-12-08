@@ -133,6 +133,13 @@ hash, or a named tag (only "latest" is supported).
 | `block_hash`   | `#[fork(url: "http://example.com", block_hash: 0x123deadbeef)]` |
 | `block_tag`    | `#[fork(url: "http://example.com", block_tag: latest)]`         |
 
+To run the test once per block from a list, use `block_numbers`. A separate test named `<test_name>_block_<block_number>`
+is created for each block:
+
+```rust
+#[fork(url: "http://example.com", block_numbers: [123, 456])]
+```
+
 You can also define your frequently used fork configs in your `Scarb.toml`:
 
 ```toml
@@ -147,6 +154,12 @@ in `Scarb.toml`:
 
 ```rust
 #[fork("TESTNET")] 
+```
+
+The block from the config can be overridden with `block_number`, `block_hash`, `block_tag` or `block_numbers`:
+
+```rust
+#[fork("TESTNET", block_numbers: [123, 456])]
 ```
 
 ### `#[fuzzer]`

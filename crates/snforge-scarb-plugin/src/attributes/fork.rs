@@ -4,14 +4,20 @@ use crate::{
     attributes::{AttributeCollector, AttributeInfo, AttributeTypeData},
     branch,
     cairo_expression::CairoExpression,
-    config_statement::extend_with_config_cheatcodes,
+    common::{into_proc_macro_result, with_parsed_values},
+    config_statement::with_config_cheatcodes,
     types::ParseFromExpr,
 };
 use cairo_lang_macro::{Diagnostic, Diagnostics, ProcMacroResult, Severity, TokenStream, quote};
 use cairo_lang_parser::utils::SimpleParserDatabase;
+use cairo_lang_syntax::node::ast::FunctionWithBody;
 use url::Url;
 
 mod block_id;
+mod block_numbers;
+
+/// Name of the `#[fork]` argument that makes the test run once per listed block.
+pub const BLOCK_NUMBERS_ARG: &str = "block_numbers";
 
 pub struct ForkCollector;
 
@@ -108,5 +114,21 @@ fn overridden_args(db: &SimpleParserDatabase, args: &Arguments) -> Result<TokenS
 
 #[must_use]
 pub fn fork(args: TokenStream, item: TokenStream) -> ProcMacroResult {
-    extend_with_config_cheatcodes::<ForkCollector>(args, item)
+    into_proc_macro_result(args, item, |args, item, warns| {
+        with_parsed_values::<ForkCollector>(args, item, warns, fork_internal)
+    })
+}
+
+fn fork_internal(
+    db: &SimpleParserDatabase,
+    func: &FunctionWithBody,
+    args_db: &SimpleParserDatabase,
+    args: Arguments,
+    warns: &mut Vec<Diagnostic>,
+) -> Result<TokenStream, Diagnostics> {
+    if args.named().contains_key(BLOCK_NUMBERS_ARG) {
+        block_numbers::fork_for_each_block(db, func, args_db, &args)
+    } else {
+        with_config_cheatcodes::<ForkCollector>(db, func, args_db, args, warns)
+    }
 }

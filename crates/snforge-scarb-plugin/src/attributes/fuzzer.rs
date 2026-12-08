@@ -4,7 +4,9 @@ use crate::asserts::assert_is_used_once;
 use crate::attributes::extract_config::{config_fn_ident, fuzzer_config_fn_ident};
 use crate::attributes::fuzzer::wrapper::FuzzerWrapperCollector;
 use crate::cairo_expression::CairoExpression;
-use crate::common::{into_proc_macro_result, with_parsed_values};
+use crate::common::{
+    defer_after_fork_with_block_numbers, into_proc_macro_result, with_parsed_values,
+};
 use crate::config_statement::config_cheatcode;
 use crate::parse::parse;
 use crate::types::{Number, ParseFromExpr};
@@ -70,6 +72,10 @@ impl AttributeCollector for FuzzerCollector {
 
 #[must_use]
 pub fn fuzzer(args: TokenStream, item: TokenStream) -> ProcMacroResult {
+    if let Some(deferred) = defer_after_fork_with_block_numbers::<FuzzerCollector>(&args, &item) {
+        return deferred;
+    }
+
     into_proc_macro_result(args, item, fuzzer_internal)
 }
 

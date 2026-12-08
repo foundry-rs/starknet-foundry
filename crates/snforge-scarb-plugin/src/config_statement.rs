@@ -23,7 +23,7 @@ where
     })
 }
 
-fn with_config_cheatcodes<Collector>(
+pub fn with_config_cheatcodes<Collector>(
     db: &SimpleParserDatabase,
     func: &FunctionWithBody,
     args_db: &SimpleParserDatabase,
