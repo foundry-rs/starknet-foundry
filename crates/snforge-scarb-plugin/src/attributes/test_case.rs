@@ -5,7 +5,8 @@ use crate::attributes::test::{TestCollector, test_func_with_attrs};
 use crate::attributes::test_case::name::test_case_name;
 use crate::attributes::{AttributeInfo, ErrorExt};
 use crate::common::{
-    has_fuzzer_attribute, has_test_attribute, into_proc_macro_result, with_parsed_values,
+    defer_after_fork_with_block_numbers, has_fuzzer_attribute, has_test_attribute,
+    into_proc_macro_result, with_parsed_values,
 };
 use crate::utils::SyntaxNodeUtils;
 use crate::{create_single_token, format_ident};
@@ -26,6 +27,10 @@ impl AttributeInfo for TestCaseCollector {
 
 #[must_use]
 pub fn test_case(args: TokenStream, item: TokenStream) -> ProcMacroResult {
+    if let Some(deferred) = defer_after_fork_with_block_numbers::<TestCaseCollector>(&args, &item) {
+        return deferred;
+    }
+
     into_proc_macro_result(args, item, |args, item, warns| {
         with_parsed_values::<TestCaseCollector>(args, item, warns, test_case_internal)
     })

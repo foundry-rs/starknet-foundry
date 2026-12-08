@@ -1,0 +1,19 @@
+---
+source: tests/integration/single_attributes/fork.rs
+expression: format_output(&result)
+---
+#[fork(url: "http://example.com", block_number: 1)]
+#[should_panic]
+fn empty_fn_block_1() {
+    let x = 1;
+}
+#[fork(url: "http://example.com", block_number: 2)]
+#[should_panic]
+fn empty_fn_block_2() {
+    let x = 1;
+}
+#[fork(url: "http://example.com", block_number: 3)]
+#[should_panic]
+fn empty_fn_block_3() {
+    let x = 1;
+}
