@@ -1,10 +1,11 @@
-use crate::consts::SEPOLIA_RPC_URL;
 use url::Url;
+
+const TESTNET_NODE_URL: &str = "https://rpc.pathfinder.swmansion.com/testnet-sepolia/rpc/v0_10";
 
 /// URL of the Sepolia testnet RPC node used in tests.
 #[must_use]
 pub fn testnet_node_url() -> Url {
-    Url::parse(SEPOLIA_RPC_URL).expect("Failed to parse the testnet node URL")
+    Url::parse(TESTNET_NODE_URL).expect("Failed to parse the testnet node URL")
 }
 
 /// [`testnet_node_url`] pointing at a specific RPC version,
