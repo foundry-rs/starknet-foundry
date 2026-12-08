@@ -3,7 +3,7 @@ use crate::utils::running_tests::run_test_case;
 use crate::utils::test_case;
 use forge_runner::forge_config::ForgeTrackedResource;
 use indoc::formatdoc;
-use shared::test_utils::node_url::node_rpc_url;
+use shared::test_utils::node_url::testnet_node_url;
 
 #[test]
 fn cheat_caller_address_cairo0_contract() {
@@ -44,7 +44,7 @@ fn cheat_caller_address_cairo0_contract() {
                 assert(uncheated_caller_address == caller, 'does not work');
             }}
         "#,
-        node_rpc_url(),
+        testnet_node_url(),
     )
     .as_str());
 
@@ -92,7 +92,7 @@ fn cheat_block_number_cairo0_contract() {
                 assert(uncheated_block_number == block_number, 'does not work');
             }}
         "#,
-        node_rpc_url(),
+        testnet_node_url(),
     )
     .as_str());
 
@@ -142,7 +142,7 @@ fn cheat_block_timestamp_cairo0_contract() {
                 assert(uncheated_block_timestamp == block_timestamp, 'does not work');
             }}
         "#,
-        node_rpc_url(),
+        testnet_node_url(),
     )
     .as_str());
 
@@ -184,7 +184,7 @@ fn mock_call_cairo0_contract() {
                 assert(eth_dispatcher.name() == 'Ether', 'invalid name after mock');
             }}
         "#,
-            node_rpc_url(),
+            testnet_node_url(),
         )
         .as_str()
     );
@@ -230,7 +230,7 @@ fn store_load_cairo0_contract() {
                 assert(name == array!['NotEther'], 'invalid load2 name');
             }}
         "#,
-        node_rpc_url(),
+        testnet_node_url(),
     )
     .as_str());
 

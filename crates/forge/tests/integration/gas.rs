@@ -3,7 +3,7 @@ use crate::utils::running_tests::run_test_case;
 use crate::utils::test_case;
 use forge_runner::forge_config::ForgeTrackedResource;
 use indoc::{formatdoc, indoc};
-use shared::test_utils::node_url::node_rpc_url;
+use shared::test_utils::node_url::testnet_node_url;
 use starknet_api::execution_resources::{GasAmount, GasVector};
 use std::path::Path;
 
@@ -1125,7 +1125,7 @@ fn nested_call_cost_in_forked_contract_cairo_steps() {
                     );
             }}
         "#,
-            node_rpc_url()
+            testnet_node_url()
         ).as_str(),
         Contract::from_code_path("contract::HelloStarknet".to_string(),
             Path::new("tests/data/contracts/hello_starknet_for_nested_calls.cairo"),
@@ -1864,7 +1864,7 @@ fn nested_call_cost_in_forked_contract_sierra_gas() {
                     );
             }}
         "#,
-        node_rpc_url()
+        testnet_node_url()
         ).as_str(),
         Contract::from_code_path("contract::HelloStarknet".to_string(),
             Path::new("tests/data/contracts/hello_starknet_for_nested_calls.cairo"),
