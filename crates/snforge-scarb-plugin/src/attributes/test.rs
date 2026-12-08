@@ -3,9 +3,7 @@ use super::{
     extract_config::{ExtractConfigCollector, config_fn_ident, fuzzer_config_fn_ident},
 };
 use crate::asserts::assert_is_used_once;
-use crate::common::{
-    defer_after_fork_with_block_numbers, has_fuzzer_attribute, has_test_case_attribute,
-};
+use crate::common::{has_fuzzer_attribute, has_test_case_attribute};
 use crate::external_inputs::ExternalInput;
 use crate::utils::create_single_token;
 use crate::{
@@ -26,10 +24,6 @@ impl AttributeInfo for TestCollector {
 
 #[must_use]
 pub fn test(args: TokenStream, item: TokenStream) -> ProcMacroResult {
-    if let Some(deferred) = defer_after_fork_with_block_numbers::<TestCollector>(&args, &item) {
-        return deferred;
-    }
-
     into_proc_macro_result(args, item, |args, item, warns| {
         with_parsed_values::<TestCollector>(args, item, warns, test_internal)
     })

@@ -1,6 +1,7 @@
 use super::common::runner::{
     BASE_FILE_PATTERNS, Package, runner, setup_package_with_file_patterns, test_runner,
 };
+use assert_fs::fixture::{FileWriteStr, PathChild};
 use indoc::{formatdoc, indoc};
 use shared::cache::DEFAULT_CACHE_DIR;
 use shared::test_utils::node_url::node_rpc_url;
@@ -213,6 +214,68 @@ fn with_skip_fork_tests_env() {
         [IGNORE] forking::tests::test_fork_simple_hash_hex
         [IGNORE] forking::tests::test_fork_simple_hash_number
         Tests: 0 passed, 0 failed, 4 ignored, 2 filtered out
+        "},
+    );
+}
+
+#[test]
+fn block_numbers_filtering() {
+    let temp =
+        setup_package_with_file_patterns(Package::Name("forking".to_string()), BASE_FILE_PATTERNS);
+    temp.child("tests/block_numbers.cairo")
+        .write_str(&formatdoc!(
+            r#"
+            #[test]
+            #[fork(url: "{}", block_numbers: [54060, 54061])]
+            fn per_block() {{
+                let block_number = starknet::get_block_info().unbox().block_number;
+                assert!(block_number == 54060 || block_number == 54061);
+            }}
+            "#,
+            node_rpc_url()
+        ))
+        .unwrap();
+
+    let output = test_runner(&temp)
+        .arg("per_block_block_54061")
+        .assert()
+        .code(0);
+
+    assert_stdout_contains(
+        output,
+        indoc! {r"
+        [..]Compiling[..]
+        [..]Finished[..]
+
+
+        Collected 1 test(s) from forking package
+        Running 0 test(s) from src/
+        Running 1 test(s) from tests/
+        [PASS] forking_integrationtest::block_numbers::per_block_block_54061 [..]
+        Tests: 1 passed, 0 failed, 0 ignored, 7 filtered out
+        "},
+    );
+
+    let output = test_runner(&temp)
+        .args([
+            "--exact",
+            "forking_integrationtest::block_numbers::per_block_block_54060",
+        ])
+        .assert()
+        .code(0);
+
+    assert_stdout_contains(
+        output,
+        indoc! {r"
+        [..]Compiling[..]
+        [..]Finished[..]
+
+
+        Collected 1 test(s) from forking package
+        Running 0 test(s) from src/
+        Running 1 test(s) from tests/
+        [PASS] forking_integrationtest::block_numbers::per_block_block_54060 [..]
+        Tests: 1 passed, 0 failed, 0 ignored, 7 filtered out
         "},
     );
 }

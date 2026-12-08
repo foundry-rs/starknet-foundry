@@ -14,6 +14,7 @@ use crate::{
     scarb::build_artifacts_with_scarb, shared_cache::FailedTestsCache,
 };
 use anyhow::Result;
+use forge_runner::package_tests::per_block::strip_block_suffix;
 use forge_runner::partition::PartitionConfig;
 use forge_runner::test_case_summary::AnyTestCaseSummary;
 use forge_runner::test_target_summary::TestTargetSummary;
@@ -93,9 +94,13 @@ pub async fn execute_workspace(
 
     if args.exact {
         let test_filter = args.test_filter.clone();
-        if let Some(last_filter) =
-            test_filter.and_then(|filter| filter.split("::").last().map(String::from))
-        {
+        if let Some(last_filter) = test_filter.and_then(|filter| {
+            filter.split("::").last().map(|name| {
+                // The plugin only sees names from before the test is split per block,
+                // so it must not filter on the `_block_<N>` suffix.
+                strip_block_suffix(name).unwrap_or(name).to_string()
+            })
+        }) {
             set_forge_test_filter(last_filter);
         }
     }

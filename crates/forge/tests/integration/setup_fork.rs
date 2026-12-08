@@ -563,12 +563,12 @@ fn fork_block_numbers() {
         [
             ("fork_block_numbers_block_54060", false),
             ("fork_block_numbers_block_54061", false),
+            ("fork_block_numbers_with_test_case_1_block_54060", true),
+            ("fork_block_numbers_with_test_case_1_block_54061", true),
+            ("fork_block_numbers_with_test_case_2_block_54060", true),
+            ("fork_block_numbers_with_test_case_2_block_54061", true),
             ("fork_block_numbers_with_test_case_block_54060", true),
-            ("fork_block_numbers_with_test_case_block_54060_1", true),
-            ("fork_block_numbers_with_test_case_block_54060_2", true),
             ("fork_block_numbers_with_test_case_block_54061", true),
-            ("fork_block_numbers_with_test_case_block_54061_1", true),
-            ("fork_block_numbers_with_test_case_block_54061_2", true),
         ]
         .map(|(name, passed)| (name.to_string(), passed))
     );

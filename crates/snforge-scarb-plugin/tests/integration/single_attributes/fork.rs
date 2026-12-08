@@ -314,17 +314,3 @@ fn block_numbers_is_used_once() {
         &[Diagnostic::error("#[fork] can only be used once per item")],
     );
 }
-
-#[test]
-fn block_numbers_keeps_generic_params() {
-    let item = quote!(
-        fn empty_fn<T, +Drop<T>>(x: T) {}
-    );
-    let args = quote!(("test", block_numbers: [1, 2]));
-
-    let result = fork(args, item);
-
-    assert_diagnostics(&result, &[]);
-
-    insta::assert_snapshot!(format_output(&result));
-}

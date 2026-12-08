@@ -1,9 +1,0 @@
----
-source: tests/integration/multiple_attributes.rs
-expression: format_output(&result)
----
-#[fork("test", block_numbers: [1, 2])]
-#[available_gas(l2_gas: 999)]
-#[test]
-#[fuzzer(runs: 10)]
-fn empty_fn(x: felt252) {}
