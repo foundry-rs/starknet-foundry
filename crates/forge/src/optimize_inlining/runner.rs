@@ -15,13 +15,14 @@ use scarb_api::artifacts::deserialized::artifacts_for_package;
 use scarb_api::manifest::ManifestEditor;
 use scarb_api::metadata::{Metadata, MetadataOpts, metadata_with_opts};
 use scarb_api::{target_dir_for_workspace, test_targets_by_name};
+use serde::Serialize;
 use starknet_api::transaction::fields::GasVectorComputationMode;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::{env, fs};
 use tokio::runtime::Builder;
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct TotalGas {
     pub l1: f64,
     pub l1_data: f64,
@@ -34,13 +35,14 @@ impl TotalGas {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct OptimizationIterationResult {
     pub threshold: u32,
     pub total_gas: TotalGas,
     pub max_contract_size: u64,
     pub contract_code_l2_gas: u64,
     pub tests_passed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
 
