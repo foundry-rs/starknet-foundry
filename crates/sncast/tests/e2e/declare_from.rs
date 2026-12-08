@@ -1,7 +1,7 @@
 use crate::helpers::constants::{CONTRACTS_DIR, MAP_CONTRACT_CLASS_HASH_SEPOLIA, URL};
 use crate::helpers::fixtures::{
     create_and_deploy_oz_account, duplicate_contract_directory_with_salt, get_accounts_path,
-    join_tempdirs,
+    join_tempdirs, random_salt,
 };
 use crate::helpers::output::get_declared_class_hash_from_json_output;
 use crate::helpers::runner::runner;
@@ -503,7 +503,7 @@ async fn test_declare_from_sierra_already_declared() {
     let contract_path = duplicate_contract_directory_with_salt(
         CONTRACTS_DIR.to_string() + "/map",
         "put",
-        "declare_from_file_already_declared",
+        &random_salt("declare_from_file_already_declared"),
     );
     let tempdir = create_and_deploy_oz_account().await;
     join_tempdirs(&contract_path, &tempdir);
