@@ -35,6 +35,8 @@ jobs:
   test-forge-unit-and-integration:
     if: github.event.repository.fork == false
     runs-on: ubuntu-latest
+    env:
+      PATHFINDER_CI_TOKEN: ${{ secrets.PATHFINDER_CI_TOKEN }}
     needs: get-scarb-versions
     strategy:
       fail-fast: false
@@ -63,6 +65,8 @@ jobs:
   test-forge-e2e:
     if: github.event.repository.fork == false
     runs-on: ubuntu-latest
+    env:
+      PATHFINDER_CI_TOKEN: ${{ secrets.PATHFINDER_CI_TOKEN }}
     needs: get-scarb-versions
     strategy:
       fail-fast: false
@@ -118,6 +122,8 @@ jobs:
   test-cast:
     if: github.event.repository.fork == false
     runs-on: ubuntu-latest
+    env:
+      PATHFINDER_CI_TOKEN: ${{ secrets.PATHFINDER_CI_TOKEN }}
     needs: get-scarb-versions
     strategy:
       fail-fast: false
