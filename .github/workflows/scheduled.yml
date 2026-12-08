@@ -40,8 +40,8 @@ jobs:
     needs: get-scarb-versions
     strategy:
       fail-fast: false
-      # Limit concurrent jobs to avoid hitting the RPC node rate limits.
-      max-parallel: 1
+      # Limit concurrent jobs for Dependabot PRs to avoid hitting the RPC node rate limits.
+      max-parallel: ${{ github.actor == 'dependabot[bot]' && 1 || 3 }}
       matrix:
         version: ${{ fromJSON(needs.get-scarb-versions.outputs.versions) }}
 
@@ -59,8 +59,8 @@ jobs:
         with:
           tool: nextest@0.9.98
 
-      - run: cargo nextest run --profile ci-forge-external --no-fail-fast --cargo-profile ci --lib -p forge
-      - run: cargo nextest run --profile ci-forge-external --no-fail-fast --cargo-profile ci -p forge --features non_exact_gas_assertions integration
+      - run: cargo nextest run --profile ${{ github.actor == 'dependabot[bot]' && 'ci-forge-external' || 'default' }} --no-fail-fast --cargo-profile ci --lib -p forge
+      - run: cargo nextest run --profile ${{ github.actor == 'dependabot[bot]' && 'ci-forge-external' || 'default' }} --no-fail-fast --cargo-profile ci -p forge --features non_exact_gas_assertions integration
 
   test-forge-e2e:
     if: github.event.repository.fork == false
@@ -70,8 +70,8 @@ jobs:
     needs: get-scarb-versions
     strategy:
       fail-fast: false
-      # Limit concurrent jobs to avoid hitting the RPC node rate limits.
-      max-parallel: 1
+      # Limit concurrent jobs for Dependabot PRs to avoid hitting the RPC node rate limits.
+      max-parallel: ${{ github.actor == 'dependabot[bot]' && 1 || 3 }}
       matrix:
         version: ${{ fromJSON(needs.get-scarb-versions.outputs.versions) }}
 
@@ -117,7 +117,7 @@ jobs:
         with:
           tool: nextest@0.9.98
 
-      - run: cargo nextest run --profile ci-forge-external --no-fail-fast --cargo-profile ci -p forge --features scheduled_latest_scarb_only e2e
+      - run: cargo nextest run --profile ${{ github.actor == 'dependabot[bot]' && 'ci-forge-external' || 'default' }} --no-fail-fast --cargo-profile ci -p forge --features scheduled_latest_scarb_only e2e
 
   test-cast:
     if: github.event.repository.fork == false
@@ -127,8 +127,8 @@ jobs:
     needs: get-scarb-versions
     strategy:
       fail-fast: false
-      # Limit concurrent jobs to avoid hitting the RPC node rate limits.
-      max-parallel: 1
+      # Limit concurrent jobs for Dependabot PRs to avoid hitting the RPC node rate limits.
+      max-parallel: ${{ github.actor == 'dependabot[bot]' && 1 || 3 }}
       matrix:
         version: ${{ fromJSON(needs.get-scarb-versions.outputs.versions) }}
 
@@ -157,7 +157,7 @@ jobs:
         with:
           tool: nextest@0.9.98
 
-      - run: cargo nextest run --profile ci-cast-external --no-fail-fast --cargo-profile ci -p sncast
+      - run: cargo nextest run --profile ${{ github.actor == 'dependabot[bot]' && 'ci-cast-external' || 'default' }} --no-fail-fast --cargo-profile ci -p sncast
 
   get-version:
     name: Get current foundry version
