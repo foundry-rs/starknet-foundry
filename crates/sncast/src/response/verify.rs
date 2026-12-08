@@ -42,7 +42,10 @@ impl Serialize for UploadedFiles {
         S: serde::Serializer,
     {
         let mut s = serializer.serialize_struct("UploadedFiles", 2)?;
-        s.serialize_field("message", "following files will be uploaded to verifier")?;
+        s.serialize_field(
+            "message",
+            "The following files will be uploaded to verifier",
+        )?;
         s.serialize_field("files", &self.0)?;
         s.end()
     }

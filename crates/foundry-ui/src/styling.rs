@@ -229,7 +229,10 @@ impl OutputBuilder {
                     if !content.is_empty() && !content.ends_with('\n') {
                         content.push('\n');
                     }
-                    writeln!(content, "{:indent$}{}", "", text).unwrap();
+
+                    for line in text.lines() {
+                        writeln!(content, "{:indent$}{}", "", line).unwrap();
+                    }
                 }
             }
         }

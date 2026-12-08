@@ -175,24 +175,21 @@ fn display_files_and_confirm(
     confirm_verification: bool,
     ui: &UI,
 ) -> Result<()> {
+    if !confirm_verification && ui.output_format() == OutputFormat::Json {
+        bail!("--confirm-verification is required with --json")
+    }
+
     // Display files that will be uploaded
     ui.print_notification(UploadedFiles(files_to_display));
 
     // Ask for confirmation after showing files
     if !confirm_verification {
-        match ui.output_format() {
-            OutputFormat::Human => {
-                let prompt_text = format!(
-                    "\n\tYou are about to submit the above files to the third-party verifier at {verifier}.\n\n\tImportant: Make sure your project's Scarb.toml does not include sensitive information like private keys.\n\n\tAre you sure you want to proceed?"
-                );
+        let prompt_text = format!(
+            "\n\tYou are about to submit the above files to the third-party verifier at {verifier}.\n\n\tImportant: Make sure your project's Scarb.toml does not include sensitive information like private keys.\n\n\tAre you sure you want to proceed?"
+        );
 
-                if !prompt_default(prompt_text, true)? {
-                    bail!("Verification aborted")
-                }
-            }
-            OutputFormat::Json => {
-                bail!("--confirm_verification is required with --json")
-            }
+        if !prompt_default(prompt_text, true)? {
+            bail!("Verification aborted")
         }
     }
 
