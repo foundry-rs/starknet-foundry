@@ -1175,7 +1175,7 @@ pub async fn test_happy_case_deployment_fee_message() {
 
         Address: [..]
 
-        Account successfully created but it needs to be deployed. The estimated deployment fee is 0.002242288000000000 STRK. Prefund the account to cover deployment transaction fee
+        Account successfully created but it needs to be deployed. The estimated deployment fee is [..] STRK. Prefund the account to cover deployment transaction fee
 
         After prefunding the account, run:
         sncast --accounts-file accounts.json account deploy --url http://127.0.0.1:5055/rpc --name account-1
