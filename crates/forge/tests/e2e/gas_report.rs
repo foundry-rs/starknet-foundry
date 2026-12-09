@@ -73,6 +73,26 @@ fn snap_gas_report_no_abi() {
 }
 
 #[test]
+fn mock_call() {
+    let temp = setup_package("mock_call");
+    let output = test_runner(&temp).arg("--gas-report").assert().code(0);
+
+    // Whether mocked calls should be included in the gas report is still open (#4045),
+    // so this test only checks that the report is generated without panicking
+    // and that the real calls are reported.
+    assert_stdout_contains(
+        output,
+        indoc! {r"
+            [PASS] mock_call_integrationtest::test_mock_call::test_mock_call_direct_and_nested ([..])
+            | ProxyContract Contract [..]
+            | Function Name [..] | # Calls |
+            | get_value_from [..] | 1       |
+            Tests: 1 passed, 0 failed, 0 ignored, 0 filtered out
+        "},
+    );
+}
+
+#[test]
 fn no_transactions() {
     let temp = setup_package("simple_package");
     let output = test_runner(&temp)

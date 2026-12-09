@@ -269,6 +269,33 @@ fn snap_debugging_trace_events_component_empty_list() {
     assert_cleaned_output!(output);
 }
 
+#[test]
+fn debugging_trace_mock_call() {
+    let temp = setup_package("mock_call");
+
+    let output = test_runner(&temp)
+        .arg("--trace-verbosity")
+        .arg("standard")
+        .assert()
+        .code(0);
+
+    // The tree prefixes are wildcards on purpose. Whether mocked calls should be shown
+    // in the trace is still open (#4045), so this test only checks that the trace is
+    // printed without panicking and that the real calls are present.
+    assert_stdout_contains(
+        output,
+        indoc! {r"
+            [PASS] mock_call_integrationtest::test_mock_call::test_mock_call_direct_and_nested ([..])
+            [test name] mock_call_integrationtest::test_mock_call::test_mock_call_direct_and_nested
+            [..][selector] get_value_from
+            [..][contract name] ProxyContract
+            [..][calldata] ContractAddress([..])
+            [..][call result] success: 0x2a
+            Tests: 1 passed, 0 failed, 0 ignored, 0 filtered out
+        "},
+    );
+}
+
 fn test_output(trace_message_fn: fn(&str, &str) -> String, package_name: &str) -> String {
     formatdoc! {r"
         [..]Compiling[..]
