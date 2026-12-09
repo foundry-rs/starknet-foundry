@@ -2,12 +2,12 @@
 fail-fast = false
 retries = 0
 
-# Used by sncast tests on CI: retry failed tests after 60s (e.g. on RPC rate limiting, HTTP 429).
+# Used by sncast tests on CI for external contributors and dependabot only: retry failed tests after 60s (e.g. on RPC rate limiting, HTTP 429).
 # Profile-level setting has the lowest precedence, so per-test `retries` overrides from [profile.default] still apply.
 [profile.ci-cast-external]
 retries = { backoff = "fixed", count = 2, delay = "60s" }
 
-# Used by snforge tests on CI: retry only tests that fork from a node (send network requests) after 60s.
+# Used by snforge tests on CI for external contributors and dependabot only: retry only tests that fork from a node (send network requests) after 60s.
 [profile.ci-forge-external]
 
 [[profile.ci-forge-external.overrides]]
