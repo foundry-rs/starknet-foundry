@@ -5,6 +5,7 @@ use conversions::{
     byte_array::ByteArray,
     serde::serialize::{BufferWriter, CairoSerialize},
 };
+use num_bigint::BigInt;
 use starknet_types_core::felt::Felt;
 use std::{any::type_name, str::FromStr};
 
@@ -14,6 +15,22 @@ fn neat_parsing_error_message(value: &str, parsing_type: &str, reason: Option<&s
     } else {
         format!(r#"Failed to parse value "{value}" into type "{parsing_type}""#)
     }
+}
+
+/// Parses a decimal felt252 value, rejecting values that do not fit in the field instead of
+/// silently reducing them modulo the field prime, as the Cairo compiler does for literals.
+fn parse_felt(value: &str, type_with_path: &str) -> anyhow::Result<Felt> {
+    let number = BigInt::from_str(value)
+        .with_context(|| neat_parsing_error_message(value, type_with_path, None))?;
+    if number.magnitude() > &Felt::MAX.to_biguint() {
+        bail!(neat_parsing_error_message(
+            value,
+            type_with_path,
+            Some("value is out of range for felt252")
+        ));
+    }
+    Felt::from_dec_str(value)
+        .with_context(|| neat_parsing_error_message(value, type_with_path, None))
 }
 
 fn parse_with_type<T: FromStr>(value: &str) -> anyhow::Result<T>
@@ -106,11 +123,7 @@ impl CalldataPrimitive {
                 Ok(Self::Felt(felt))
             }
             "felt252" | "felt" | "ContractAddress" | "ClassHash" | "StorageAddress"
-            | "EthAddress" => {
-                let felt = Felt::from_dec_str(value)
-                    .with_context(|| neat_parsing_error_message(value, type_with_path, None))?;
-                Ok(Self::Felt(felt))
-            }
+            | "EthAddress" => Ok(Self::Felt(parse_felt(value, type_with_path)?)),
             _ => {
                 bail!(neat_parsing_error_message(
                     value,
@@ -215,5 +228,50 @@ pub struct CalldataArrayMacro(Vec<AllowedCalldataArgument>);
 impl CalldataArrayMacro {
     pub fn new(arguments: Vec<AllowedCalldataArgument>) -> Self {
         Self(arguments)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    const PRIME: &str =
+        "3618502788666131213697322783095070105623107215331596699973092056135872020481";
+
+    #[test_case("felt252")]
+    #[test_case("core::felt252")]
+    #[test_case("core::starknet::contract_address::ContractAddress")]
+    #[test_case("core::starknet::class_hash::ClassHash")]
+    fn felt_out_of_range_is_rejected(type_with_path: &str) {
+        let two_pow_256 =
+            "115792089237316195423570985008687907853269984665640564039457584007913129639936";
+        for value in [PRIME, two_pow_256, &format!("-{PRIME}")] {
+            let error = CalldataPrimitive::try_from_str_with_type(value, type_with_path)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                error.contains("value is out of range for felt252"),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn felt_in_range_is_accepted() {
+        let max = Felt::MAX.to_string();
+        let cases = [
+            ("0", Felt::ZERO),
+            ("-1", Felt::MAX),
+            (max.as_str(), Felt::MAX),
+        ];
+        for (value, expected) in cases {
+            let CalldataPrimitive::Felt(felt) =
+                CalldataPrimitive::try_from_str_with_type(value, "core::felt252").unwrap()
+            else {
+                panic!("expected a felt for {value}");
+            };
+            assert_eq!(felt, expected);
+        }
     }
 }
