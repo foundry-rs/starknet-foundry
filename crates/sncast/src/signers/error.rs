@@ -64,37 +64,35 @@ pub enum KeystoreError {
         source: StarknetKeystoreError,
     },
 
-    #[error("failed to create keystore at {path}: {source}")]
+    #[error("failed to create keystore at {path}")]
     Create {
         path: Utf8PathBuf,
         #[source]
         source: StarknetKeystoreError,
     },
 
-    #[error(
-        "failed to create the keystore file's parent directory at {keystore_file_parent_path}: {source}"
-    )]
+    #[error("failed to create the keystore file's parent directory at {keystore_file_parent_path}")]
     CreateDirectory {
         keystore_file_parent_path: Utf8PathBuf,
         #[source]
         source: io::Error,
     },
 
-    #[error("failed to remove the keystore from {path}: {source}")]
+    #[error("failed to remove the keystore from {path}")]
     Remove {
         path: Utf8PathBuf,
         #[source]
         source: io::Error,
     },
 
-    #[error("failed to inspect the keystore at {path}: {source}")]
+    #[error("failed to inspect the keystore at {path}")]
     Inspect {
         path: Utf8PathBuf,
         #[source]
         source: io::Error,
     },
 
-    #[error("failed to set secret permissions for the keystore at {path}: {source}")]
+    #[error("failed to set secret permissions for the keystore at {path}")]
     SetSecretPermissions {
         path: Utf8PathBuf,
         #[source]
