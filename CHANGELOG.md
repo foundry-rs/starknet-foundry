@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fork cache file names no longer include the query and fragment of the fork URL, so secrets passed as query parameters (e.g. API keys) are not leaked into file names and the same node always maps to the same cache file.
 
+### Cast
+
+#### Fixed
+
+- `--arguments` values for `felt252`, `ContractAddress`, `ClassHash`, `StorageAddress` and `EthAddress` that do not fit in a felt (absolute value of at least the field prime) are now rejected instead of being silently reduced modulo the prime.
+
 ## [0.65.0] - 2026-11-27
 
 ### Forge
