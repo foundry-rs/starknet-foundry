@@ -128,8 +128,10 @@ fn fuzzer_internal(
     assert_is_used_once::<FuzzerCollector>(db, &func)?;
 
     // Report the error, but still expand the function.
-    if let Err(diagnostic) = assert_has_parameters(db, &func) {
-        diagnostics.push(diagnostic);
+    if !has_parameters(db, &func) {
+        diagnostics.push(FuzzerCollector::error(
+            "function requires at least one parameter",
+        ));
     }
 
     let attrs = func.attributes(db).as_syntax_node();
@@ -155,21 +157,11 @@ fn fuzzer_internal(
     ))
 }
 
-fn assert_has_parameters(
-    db: &SimpleParserDatabase,
-    func: &FunctionWithBody,
-) -> Result<(), Diagnostic> {
-    let parameters = func
-        .declaration(db)
+fn has_parameters(db: &SimpleParserDatabase, func: &FunctionWithBody) -> bool {
+    func.declaration(db)
         .signature(db)
         .parameters(db)
-        .elements(db);
-
-    if parameters.len() > 0 {
-        Ok(())
-    } else {
-        Err(FuzzerCollector::error(
-            "function requires at least one parameter",
-        ))
-    }
+        .elements(db)
+        .len()
+        > 0
 }
