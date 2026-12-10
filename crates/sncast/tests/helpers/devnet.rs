@@ -69,6 +69,8 @@ fn start_devnet() {
             testnet_node_url().as_str(),
             "--fork-block",
             &DEVNET_FORK_BLOCK_NUMBER.to_string(),
+            "--fork-upstream-caching",
+            "true",
             "--initial-balance",
             "9999999999999999999999999999999",
             "--accounts",
