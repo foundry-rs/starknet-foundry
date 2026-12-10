@@ -29,8 +29,7 @@ fn parse_felt(value: &str, type_with_path: &str) -> anyhow::Result<Felt> {
             Some("value is out of range for felt252")
         ));
     }
-    Felt::from_dec_str(value)
-        .with_context(|| neat_parsing_error_message(value, type_with_path, None))
+    Ok(Felt::from(number))
 }
 
 fn parse_with_type<T: FromStr>(value: &str) -> anyhow::Result<T>
