@@ -108,4 +108,6 @@ Conflicts with: `--private-key`, `--private-key-file`, `--ledger-path`, `--ledge
 ## `--keystore-password-env <ENVIRONMENT_VARIABLE>`
 Optional. Requires `--keystore`.
 
-Record the environment-variable name used to obtain the keystore password. The password itself is never stored.
+Record the environment-variable name from which subsequent commands should read this account's keystore password. The password itself is never stored. If not passed, `SNCAST_KEYSTORE_PASSWORD` is used.
+
+The variable is also read immediately to decrypt the imported keystore. If it is unset and the command runs in an interactive terminal, you are prompted for the password instead.
