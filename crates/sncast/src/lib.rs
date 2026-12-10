@@ -356,8 +356,15 @@ pub fn get_account_record_from_repository(
             error => anyhow!(error),
         })?;
 
-    // Resolve only the runtime copy. Repository reads and unrelated writes must retain the
-    // original reference, which is relative to the accounts file rather than the invocation CWD.
+    // sncast itself always stores absolute keystore paths: `--keystore` paths given on the CLI are
+    // relative to the CWD, so `account create` and `account import` make them absolute. A relative
+    // path can only come from an accounts file written by hand, e.g. one kept next to its keystores
+    // and shared or committed to a project. As in kubeconfig or Cargo manifests, such a path is
+    // resolved against the directory of the file it's written in, not the CWD, so the file means
+    // the same thing wherever sncast runs from.
+    //
+    // Resolve only this runtime copy. The repository keeps the path as written, so reads and
+    // unrelated writes don't replace it with an absolute one and the file stays portable.
     if let signers::SignerSpec::Keystore(spec) = &account.signer
         && spec.path().is_relative()
     {
@@ -837,9 +844,12 @@ mod tests {
         use serde_json::json;
 
         let cwd = Utf8PathBuf::try_from(std::env::current_dir().unwrap()).unwrap();
+        // The relative-repository cases open the accounts file by a path relative
+        // to the CWD (`strip_prefix` below), which only works if the file is inside the CWD.
         let directory = tempfile::tempdir_in(&cwd).unwrap();
         let directory = camino::Utf8Path::from_path(directory.path()).unwrap();
         let accounts_path = directory.join("accounts.json");
+        // The absolute path contains `..` to check that it isn't normalized.
         let key_path = if absolute_key {
             directory.join("keys/../alice.json")
         } else {
