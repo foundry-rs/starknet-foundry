@@ -10,7 +10,9 @@ use clap::Args;
 use console::style;
 use conversions::IntoConv;
 use foundry_ui::UI;
-use sncast::accounts::{AccountDeploymentService, AccountRecord, AccountRepository};
+use sncast::accounts::{
+    AccountDeploymentService, AccountName, AccountRecord, AccountRepository, ChainId,
+};
 use sncast::helpers::configuration::CastConfig;
 use sncast::helpers::constants::{BRAAVOS_CLASS_HASH, OZ_CLASS_HASH, READY_CLASS_HASH};
 use sncast::helpers::ledger;
@@ -95,6 +97,11 @@ pub async fn create(
             !profile_exists(Some(profile), &configuration::resolve_config_file())?,
             "Failed to add profile = {profile} to the snfoundry.toml. Profile already exists"
         );
+    }
+
+    // Check the name before fee estimation and keystore creation.
+    if let Some(account) = account {
+        repository.ensure_name_available(&ChainId::from(chain_id), &AccountName::new(account)?)?;
     }
 
     let salt = extract_or_generate_salt(create.salt);

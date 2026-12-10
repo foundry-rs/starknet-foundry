@@ -9,7 +9,7 @@ use anyhow::{Result, bail, ensure};
 use camino::Utf8PathBuf;
 use clap::Args;
 use foundry_ui::UI;
-use sncast::accounts::{AccountDeploymentService, AccountRepository};
+use sncast::accounts::{AccountDeploymentService, AccountName, AccountRepository, ChainId};
 use sncast::check_if_legacy_contract;
 use sncast::helpers::configuration::CastConfig;
 use sncast::helpers::ledger;
@@ -109,6 +109,13 @@ pub async fn import(
 
     let address = import.resolved_address(config)?;
     let class_hash = import.resolved_class_hash(config)?;
+    let chain_id = get_chain_id(provider).await?;
+
+    // Check the name before resolving the signer.
+    if let Some(account_name) = account_name.as_deref() {
+        repository
+            .ensure_name_available(&ChainId::from(chain_id), &AccountName::new(account_name)?)?;
+    }
 
     let (signer, public_key, local_key) =
         if let Some(ledger_path) = import.ledger_key_locator.resolve(ui) {
@@ -166,8 +173,6 @@ pub async fn import(
             "Class hash for the account address {address:#x} could not be found. Please provide the class hash"
         );
     };
-
-    let chain_id = get_chain_id(provider).await?;
 
     if let Some(salt) = import.salt {
         let computed_address = if let Some(signing_key) = local_key {

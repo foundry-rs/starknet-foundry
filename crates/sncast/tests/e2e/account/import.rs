@@ -1,5 +1,5 @@
 use crate::helpers::constants::{
-    DEVNET_OZ_CLASS_HASH_CAIRO_0, DEVNET_PREDEPLOYED_ACCOUNT_ADDRESS, URL,
+    ACCOUNT_FILE_PATH, DEVNET_OZ_CLASS_HASH_CAIRO_0, DEVNET_PREDEPLOYED_ACCOUNT_ADDRESS, URL,
 };
 use crate::helpers::insta::set_snapshot_suffix;
 use crate::helpers::runner::runner;
@@ -963,4 +963,51 @@ async fn native_keystore_import_does_not_fall_back_when_password_env_unset() {
         "Error: keystore password environment variable `NATIVE_KEY_PASSWORD` is not set; set it or use an interactive terminal",
     );
     assert!(!cwd.join("accounts.json").exists());
+}
+
+#[tokio::test]
+async fn keystore_import_rejects_taken_name_before_password_prompt() {
+    use sncast::signers::KeystoreFile;
+    use starknet_types_core::felt::Felt;
+
+    let directory = tempdir().unwrap();
+    let cwd = Utf8PathBuf::try_from(directory.path().canonicalize().unwrap()).unwrap();
+    fs::copy(ACCOUNT_FILE_PATH, cwd.join("accounts.json")).unwrap();
+    let accounts_before = fs::read(cwd.join("accounts.json")).unwrap();
+    KeystoreFile::create(&cwd.join("alice.json"), Felt::ONE, "secret").unwrap();
+
+    // No password is available, so reaching the password prompt would fail with a different error.
+    let output = runner(&[
+        "--accounts-file",
+        "accounts.json",
+        "account",
+        "import",
+        "--url",
+        URL,
+        "--name",
+        "user1",
+        "--address",
+        "0x123",
+        "--class-hash",
+        DEVNET_OZ_CLASS_HASH_CAIRO_0,
+        "--type",
+        "oz",
+        "--keystore",
+        "alice.json",
+        "--silent",
+    ])
+    .current_dir(&cwd)
+    .env_remove("SNCAST_KEYSTORE_PASSWORD")
+    .stdin("")
+    .assert()
+    .failure();
+
+    assert_stderr_contains(
+        output,
+        "Error: account `user1` already exists for chain ID `SN_SEPOLIA`",
+    );
+    assert_eq!(
+        fs::read(cwd.join("accounts.json")).unwrap(),
+        accounts_before
+    );
 }

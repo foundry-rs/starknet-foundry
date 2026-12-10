@@ -1141,3 +1141,46 @@ async fn native_keystore_creation_rejects_empty_password_env(password_env: Optio
     assert!(!cwd.join("alice.json").exists());
     assert!(!cwd.join("accounts.json").exists());
 }
+
+#[tokio::test]
+async fn keystore_creation_rejects_taken_name_before_password_prompt() {
+    let directory = tempdir().unwrap();
+    let cwd = Utf8PathBuf::try_from(directory.path().canonicalize().unwrap()).unwrap();
+    copy_file(ACCOUNT_FILE_PATH, cwd.join("accounts.json"));
+    let accounts_before = fs::read(cwd.join("accounts.json")).unwrap();
+
+    // No password is available, so reaching the password prompt would fail with a different error.
+    let output = runner(&[
+        "--accounts-file",
+        "accounts.json",
+        "account",
+        "create",
+        "--url",
+        URL,
+        "--name",
+        "user1",
+        "--keystore",
+        "alice.json",
+        "--private-key",
+        "0x123",
+        "--salt",
+        "0x1",
+        "--type",
+        "oz",
+    ])
+    .current_dir(&cwd)
+    .env_remove("SNCAST_KEYSTORE_PASSWORD")
+    .stdin("")
+    .assert()
+    .failure();
+
+    assert_stderr_contains(
+        output,
+        "Error: account `user1` already exists for chain ID `SN_SEPOLIA`",
+    );
+    assert!(!cwd.join("alice.json").exists());
+    assert_eq!(
+        fs::read(cwd.join("accounts.json")).unwrap(),
+        accounts_before
+    );
+}
