@@ -32,30 +32,6 @@ use std::path::Path;
 use tempfile::{TempDir, tempdir};
 use url::Url;
 
-pub async fn deploy_keystore_account() {
-    let keystore_path = "tests/data/keystore/predeployed_key.json";
-    let account_path = "tests/data/keystore/predeployed_account.json";
-    let private_key =
-        SigningKey::from_keystore(keystore_path, "123").expect("Failed to get private_key");
-
-    let contents = fs::read_to_string(account_path).expect("Failed to read keystore account file");
-    let items: Value = serde_json::from_str(&contents)
-        .unwrap_or_else(|_| panic!("Failed to parse keystore account file at = {account_path}"));
-
-    let deployment_info = items
-        .get("deployment")
-        .expect("Failed to get deployment key");
-    let address = deployment_info["address"].as_str().unwrap();
-
-    deploy_oz_account(
-        address,
-        DEVNET_OZ_CLASS_HASH_CAIRO_0,
-        "0xa5d90c65b1b1339",
-        private_key,
-    )
-    .await;
-}
-
 pub async fn deploy_cairo_0_account() {
     let (address, salt, private_key) = get_account_deployment_data("oz_cairo_0");
     deploy_oz_account(
