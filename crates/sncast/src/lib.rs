@@ -356,15 +356,8 @@ pub fn get_account_record_from_repository(
             error => anyhow!(error),
         })?;
 
-    // sncast itself always stores absolute keystore paths: `--keystore` paths given on the CLI are
-    // relative to the CWD, so `account create` and `account import` make them absolute. A relative
-    // path can only come from an accounts file written by hand, e.g. one kept next to its keystores
-    // and shared or committed to a project. As in kubeconfig or Cargo manifests, such a path is
-    // resolved against the directory of the file it's written in, not the CWD, so the file means
-    // the same thing wherever sncast runs from.
-    //
-    // Resolve only this runtime copy. The repository keeps the path as written, so reads and
-    // unrelated writes don't replace it with an absolute one and the file stays portable.
+    // Resolve only the runtime copy. Repository reads and unrelated writes must retain the
+    // original reference, which is relative to the accounts file rather than the invocation CWD.
     if let signers::SignerSpec::Keystore(spec) = &account.signer
         && spec.path().is_relative()
     {
