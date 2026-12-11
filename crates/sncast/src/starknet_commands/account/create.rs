@@ -3,7 +3,7 @@ use crate::starknet_commands::account::{
     save_account, validate_private_key,
 };
 use crate::starknet_commands::utils::felt_or_id::ClassHash;
-use anyhow::{Context, Result, anyhow, bail, ensure};
+use anyhow::{Result, anyhow, ensure};
 use bigdecimal::BigDecimal;
 use camino::{Utf8Path, Utf8PathBuf};
 use clap::Args;
@@ -119,19 +119,46 @@ pub async fn create(
         .resolve_optional()?
         .map(validate_private_key)
         .transpose()?;
+    let signing_key =
+        private_key.map_or_else(SigningKey::from_random, SigningKey::from_secret_scalar);
+    let secret = signing_key.secret_scalar();
+    let signer_spec = match signer_source {
+        SignerSource::Ledger(ledger_path) => {
+            SignerSpec::Ledger(LedgerSpec::new(ledger_path.clone()))
+        }
+        SignerSource::Keystore(path) => {
+            // The CLI path is relative to the invocation directory, not the accounts file.
+            // Do not canonicalize: neither the file nor its parent need to exist yet.
+            let path = if path.is_absolute() {
+                path.clone()
+            } else {
+                Utf8PathBuf::try_from(std::env::current_dir()?)?.join(path)
+            };
+            SignerSpec::Keystore(KeystoreSpec::new(
+                path,
+                create.keystore_password_env.clone(),
+            ))
+        }
+        SignerSource::AccountsFile => SignerSpec::PrivateKey(PrivateKeySpec::new(secret)),
+    };
     check_class_hash_exists(provider, class_hash).await?;
 
     let generation_params = AccountGenerationParams {
         salt,
         class_hash,
         account_type: create.account_type,
-        private_key,
         chain_id,
-        keystore_password_env: create.keystore_password_env.clone(),
     };
 
-    let (account_record, estimated_fee, generated_private_key) =
-        generate_account(provider, signer_source, ui, generation_params).await?;
+    let (account_record, estimated_fee) = generate_account(
+        provider,
+        signer_source,
+        ui,
+        signing_key,
+        signer_spec,
+        generation_params,
+    )
+    .await?;
 
     let address = account_record.address;
 
@@ -141,15 +168,11 @@ pub async fn create(
         style(estimated_fee_strk).magenta()
     );
 
-    let account = match signer_source {
-        SignerSource::Keystore(_) => {
-            let private_key = generated_private_key.context("Generated private key missing")?;
-            let SignerSpec::Keystore(spec) = &account_record.signer else {
-                bail!("native keystore account has an invalid signer")
-            };
+    let account = match &account_record.signer {
+        SignerSpec::Keystore(spec) => {
             let keystore = spec.path();
 
-            create_native_keystore(keystore, private_key, &account_record)?;
+            create_native_keystore(spec, secret)?;
 
             let account =
                 match save_account(account, repository, chain_id, account_record.clone(), ui) {
@@ -168,7 +191,7 @@ pub async fn create(
             message.push_str(&deploy_command);
             account
         }
-        SignerSource::Ledger(_) | SignerSource::AccountsFile => {
+        SignerSpec::Ledger(_) | SignerSpec::PrivateKey(_) => {
             let account = save_account(account, repository, chain_id, account_record.clone(), ui)?;
             let deploy_command =
                 generate_deploy_command(repository.path(), &create.rpc, config, account.as_str());
@@ -201,22 +224,20 @@ struct AccountGenerationParams {
     salt: Felt,
     class_hash: Felt,
     account_type: AccountType,
-    private_key: Option<Felt>,
     chain_id: Felt,
-    keystore_password_env: Option<String>,
 }
 
 async fn generate_account(
     provider: &JsonRpcClient<HttpTransport>,
     signer_source: &SignerSource,
     ui: &UI,
+    signing_key: SigningKey,
+    signer_spec: SignerSpec,
     params: AccountGenerationParams,
-) -> Result<(AccountRecord, u128, Option<Felt>)> {
+) -> Result<(AccountRecord, u128)> {
     if let SignerSource::Ledger(ledger_path) = signer_source {
         let signer = ledger::create_ledger_signer(ledger_path, ui, false).await?;
-        let signer_spec = SignerSpec::Ledger(LedgerSpec::new(ledger_path.clone()));
-
-        let (account, estimated_fee) = finalize_account_generation(
+        finalize_account_generation(
             provider,
             signer,
             signer_spec,
@@ -225,29 +246,10 @@ async fn generate_account(
             params.account_type,
             params.chain_id,
         )
-        .await?;
-        Ok((account, estimated_fee, None))
+        .await
     } else {
-        let private_key = params
-            .private_key
-            .map_or_else(SigningKey::from_random, SigningKey::from_secret_scalar);
-        let signer = LocalWallet::from_signing_key(private_key.clone());
-        let secret = private_key.secret_scalar();
-        let signer_spec = match signer_source {
-            SignerSource::Keystore(path) => {
-                // The CLI path is relative to the invocation directory, not the accounts file.
-                // Do not canonicalize: neither the file nor its parent need to exist yet.
-                let path = if path.is_absolute() {
-                    path.clone()
-                } else {
-                    Utf8PathBuf::try_from(std::env::current_dir()?)?.join(path)
-                };
-                SignerSpec::Keystore(KeystoreSpec::new(path, params.keystore_password_env))
-            }
-            _ => SignerSpec::PrivateKey(PrivateKeySpec::new(secret)),
-        };
-
-        let (account, estimated_fee) = finalize_account_generation(
+        let signer = LocalWallet::from_signing_key(signing_key);
+        finalize_account_generation(
             provider,
             signer,
             signer_spec,
@@ -256,21 +258,13 @@ async fn generate_account(
             params.account_type,
             params.chain_id,
         )
-        .await?;
-        Ok((account, estimated_fee, Some(secret)))
+        .await
     }
 }
 
-fn create_native_keystore(
-    keystore_path: &Utf8Path,
-    private_key: Felt,
-    account: &AccountRecord,
-) -> Result<()> {
-    let SignerSpec::Keystore(spec) = &account.signer else {
-        bail!("native keystore account has an invalid signer")
-    };
+fn create_native_keystore(spec: &KeystoreSpec, private_key: Felt) -> Result<()> {
     let password = new_keystore_password(spec)?;
-    KeystoreFile::create(keystore_path, private_key, &password).map_err(Into::into)
+    KeystoreFile::create(spec.path(), private_key, &password).map_err(Into::into)
 }
 
 #[allow(clippy::too_many_arguments)]
