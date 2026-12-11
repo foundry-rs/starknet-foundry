@@ -1,6 +1,6 @@
 use super::common::runner::{setup_package, test_runner};
 use indoc::indoc;
-use serde_json::Value;
+use serde_json::{Value, json};
 use shared::test_utils::output_assert::assert_stdout_contains;
 
 fn json_messages(stdout: &[u8]) -> Vec<Value> {
@@ -115,7 +115,10 @@ fn detailed_test_result() {
     let gas_report = result["gas_report"].as_array().unwrap();
     assert_eq!(gas_report.len(), 1);
     let contract = &gas_report[0];
-    assert_eq!(contract["name"], "HelloStarknet");
+    assert_eq!(
+        contract["name"],
+        json!({"type": "local_contract", "value": "HelloStarknet"})
+    );
     assert!(contract["gas_used"]["l2_gas"].is_u64());
 
     let functions = contract["functions"].as_array().unwrap();

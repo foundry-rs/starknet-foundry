@@ -15,7 +15,7 @@ type ContractName = String;
 type Selector = String;
 
 #[derive(Debug, Clone, PartialOrd, PartialEq, Ord, Eq, Serialize)]
-#[serde(untagged)]
+#[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum ContractId {
     LocalContract(ContractName),
     ForkedContract(ClassHash),
