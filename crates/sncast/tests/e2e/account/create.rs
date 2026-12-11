@@ -194,6 +194,31 @@ pub async fn test_create_accept_only_one_private_key() {
     );
 }
 
+#[test_case("--ledger-path", "m//starknet'/sncast'/0'/0'/0"; "ledger_path")]
+#[test_case("--ledger-account-id", "0"; "ledger_account_id")]
+#[tokio::test]
+pub async fn test_create_keystore_conflicts_with_ledger(ledger_arg: &str, ledger_value: &str) {
+    let args = vec![
+        "account",
+        "create",
+        "--keystore",
+        "my_keystore.json",
+        ledger_arg,
+        ledger_value,
+    ];
+
+    let output = runner(&args).assert().failure();
+
+    assert_stderr_contains(
+        output,
+        indoc! {r"
+        error: the argument '--keystore <KEYSTORE>' cannot be used with:
+          --ledger-path <PATH>
+          --ledger-account-id <ACCOUNT_ID>
+        "},
+    );
+}
+
 #[tokio::test]
 pub async fn test_create_invalid_private_key_file_path() {
     let args = vec![

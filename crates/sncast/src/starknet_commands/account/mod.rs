@@ -287,7 +287,7 @@ pub async fn account(
         }
         Commands::Create(create) => {
             let ledger_path = create.ledger_key_locator.resolve(ui);
-            let signer_source = SignerSource::new(ledger_path, create.keystore.clone())?;
+            let signer_source = SignerSource::new(ledger_path, create.keystore.clone());
 
             // Without a name, one is generated when the account is saved.
             let account = create.name.clone();

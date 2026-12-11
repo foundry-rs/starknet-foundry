@@ -1,4 +1,3 @@
-use anyhow::{Result, bail};
 use camino::Utf8PathBuf;
 use starknet_rust::signers::DerivationPath;
 
@@ -15,12 +14,15 @@ pub enum SignerSource {
 }
 
 impl SignerSource {
-    pub fn new(ledger_path: Option<DerivationPath>, keystore: Option<Utf8PathBuf>) -> Result<Self> {
+    #[must_use]
+    pub fn new(ledger_path: Option<DerivationPath>, keystore: Option<Utf8PathBuf>) -> Self {
         match (ledger_path, keystore) {
-            (Some(path), None) => Ok(Self::Ledger(path)),
-            (None, Some(path)) => Ok(Self::Keystore(path)),
-            (None, None) => Ok(Self::AccountsFile),
-            (Some(_), Some(_)) => bail!("keystore and Ledger cannot be used together"),
+            (Some(path), None) => Self::Ledger(path),
+            (None, Some(path)) => Self::Keystore(path),
+            (None, None) => Self::AccountsFile,
+            (Some(_), Some(_)) => {
+                unreachable!("clap rejects --keystore together with Ledger options")
+            }
         }
     }
 }
