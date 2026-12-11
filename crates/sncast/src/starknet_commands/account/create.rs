@@ -3,7 +3,7 @@ use crate::starknet_commands::account::{
     save_account, validate_private_key,
 };
 use crate::starknet_commands::utils::felt_or_id::ClassHash;
-use anyhow::{Result, anyhow, ensure};
+use anyhow::{Result, ensure};
 use bigdecimal::BigDecimal;
 use camino::{Utf8Path, Utf8PathBuf};
 use clap::Args;
@@ -19,6 +19,7 @@ use sncast::helpers::ledger;
 use sncast::helpers::ledger::LedgerKeyLocatorAccount;
 use sncast::helpers::rpc::{RpcArgs, generate_network_flag};
 use sncast::response::account::create::AccountCreateResponse;
+use sncast::response::ui::UIExt;
 use sncast::signers::{
     KeystoreFile, KeystoreSpec, LedgerSpec, PrivateKeySpec, RuntimeSigner, SignerSpec,
     new_keystore_password, parse_password_env_name, spec::PrivateKeySource,
@@ -174,38 +175,28 @@ pub async fn create(
         style(estimated_fee_strk).magenta()
     );
 
-    let account = match &account_record.signer {
-        SignerSpec::Keystore(spec) => {
-            let keystore = spec.path();
+    let account = if let SignerSpec::Keystore(spec) = &account_record.signer {
+        let secret = secret.expect("a private key is always generated for a keystore signer");
+        create_native_keystore(spec, secret)?;
 
-            let secret = secret.expect("a private key is always generated for a keystore signer");
-            create_native_keystore(spec, secret)?;
-
-            let account =
-                match save_account(account, repository, chain_id, account_record.clone(), ui) {
-                    Ok(account) => account,
-                    Err(save_err) => {
-                        return match KeystoreFile::remove(keystore) {
-                            Ok(()) => Err(anyhow!(save_err)),
-                            Err(remove_err) => Err(anyhow!(remove_err).context(save_err)),
-                        };
-                    }
-                };
-
-            let deploy_command =
-                generate_deploy_command(repository.path(), &create.rpc, config, account.as_str());
-
-            message.push_str(&deploy_command);
-            account
-        }
-        SignerSpec::Ledger(_) | SignerSpec::PrivateKey(_) => {
-            let account = save_account(account, repository, chain_id, account_record.clone(), ui)?;
-            let deploy_command =
-                generate_deploy_command(repository.path(), &create.rpc, config, account.as_str());
-            message.push_str(&deploy_command);
-            account
-        }
+        save_account(account, repository, chain_id, account_record.clone(), ui).inspect_err(
+            |_| {
+                if let Err(remove_err) = KeystoreFile::remove(spec.path()) {
+                    ui.print_warning(format!(
+                        "Failed to remove keystore at {} after the account could not be saved: {:#}. Remove it manually",
+                        spec.path(),
+                        anyhow::Error::from(remove_err)
+                    ));
+                }
+            },
+        )?
+    } else {
+        save_account(account, repository, chain_id, account_record.clone(), ui)?
     };
+
+    let deploy_command =
+        generate_deploy_command(repository.path(), &create.rpc, config, account.as_str());
+    message.push_str(&deploy_command);
 
     let add_profile_message = generate_add_profile_message(
         create.add_profile.as_ref(),
