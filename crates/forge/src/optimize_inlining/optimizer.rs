@@ -64,16 +64,19 @@ impl Message for Optimizer {
         OutputBuilder::new()
             .text_field("Optimization Results:")
             .text_field(&table.to_string())
-            .if_ok(self.find_best_result_by_gas().as_ref(), |builder, best| {
-                builder.blank_line().text_field(&format!(
+            .if_some(
+                self.find_best_result_by_gas().as_ref().ok(),
+                |builder, best| {
+                    builder.blank_line().text_field(&format!(
                     "Lowest runtime gas cost: threshold={}, gas={:.0}, contract bytecode L2 gas={}",
                     best.threshold,
                     best.total_gas.l2(),
                     best.contract_code_l2_gas
                 ))
-            })
-            .if_ok(
-                self.find_best_result_by_contract_size().as_ref(),
+                },
+            )
+            .if_some(
+                self.find_best_result_by_contract_size().as_ref().ok(),
                 |builder, best| {
                     builder.text_field(&format!(
                 "Lowest contract size cost: threshold={}, gas={:.0}, contract bytecode L2 gas={}",
