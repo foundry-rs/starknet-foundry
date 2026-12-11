@@ -1,19 +1,44 @@
 use url::Url;
 
-/// #### Note:
-/// - `node_rpc_url()` -> <https://example.com/rpc/v0_7>
-/// - `node_url()` -> <https://example.com/>
+const TESTNET_NODE_URL: &str = "https://rpc.pathfinder.swmansion.com/testnet-sepolia/rpc/v0_10";
+
+/// Environment variable holding the token that lets CI bypass the node's rate limit.
+const PATHFINDER_CI_TOKEN_ENV: &str = "PATHFINDER_CI_TOKEN";
+
+/// URL of the Sepolia testnet RPC node used in tests.
+///
+/// If `PATHFINDER_CI_TOKEN` is set to a non-empty value, it is appended as the `ci_token`
+/// query parameter, which lets the requests skip the node's rate limit.
+/// Otherwise (local runs, PRs from forks, Dependabot), the plain URL is returned.
 #[must_use]
-pub fn node_rpc_url() -> Url {
-    Url::parse("http://188.34.188.184:7070/rpc/v0_10").expect("Failed to parse the sepolia RPC URL")
+pub fn testnet_node_url() -> Url {
+    let mut url = Url::parse(TESTNET_NODE_URL).expect("Failed to parse the testnet node URL");
+
+    if let Some(token) = ci_token() {
+        url.query_pairs_mut().append_pair("ci_token", &token);
+    }
+
+    url
 }
 
-/// returning URL with no slug (`rpc/v0_7` suffix).
+/// [`testnet_node_url`] pointing at a specific RPC version,
+/// e.g. `v0_9` -> <https://example.com/testnet-sepolia/rpc/v0_9>.
 #[must_use]
-pub fn node_url() -> Url {
-    let mut node_url = node_rpc_url();
-    node_url.set_path("");
-    node_url.set_query(None);
+pub fn testnet_node_url_for_version(version: &str) -> Url {
+    let mut url = testnet_node_url();
+    url.path_segments_mut()
+        .expect("Testnet node URL cannot be a base")
+        .pop()
+        .push(version);
 
-    node_url
+    url
+}
+
+/// Reads the CI token, treating a missing variable and an empty or whitespace-only value
+/// (what `${{ secrets.PATHFINDER_CI_TOKEN }}` evaluates to on PRs from forks) as no token.
+fn ci_token() -> Option<String> {
+    std::env::var(PATHFINDER_CI_TOKEN_ENV)
+        .ok()
+        .map(|token| token.trim().to_string())
+        .filter(|token| !token.is_empty())
 }

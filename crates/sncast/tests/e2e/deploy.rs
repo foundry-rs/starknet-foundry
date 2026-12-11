@@ -5,7 +5,7 @@ use crate::helpers::constants::{
 use crate::helpers::fixtures::{
     copy_directory_to_tempdir, create_and_deploy_account, create_and_deploy_oz_account,
     create_test_provider, duplicate_contract_directory_with_salt, get_transaction_by_hash,
-    get_transaction_hash, get_transaction_receipt, join_tempdirs,
+    get_transaction_hash, get_transaction_receipt, join_tempdirs, random_salt,
 };
 use crate::helpers::output::get_declared_class_hash_from_json_output;
 use crate::helpers::runner::{runner, sncast_test_bin_path};
@@ -581,7 +581,7 @@ async fn test_happy_case_with_declare() {
     let contract_path = duplicate_contract_directory_with_salt(
         CONTRACTS_DIR.to_string() + "/map",
         "put",
-        "with_declare",
+        &random_salt("with_declare"),
     );
     let tempdir = create_and_deploy_oz_account().await;
     join_tempdirs(&contract_path, &tempdir);
@@ -716,11 +716,11 @@ async fn test_happy_case_with_declare_no_abi_and_constructor_inputs(use_argument
     let contract_path = duplicate_contract_directory_with_salt(
         CONTRACTS_DIR.to_string() + "/contract_with_constructor_params",
         "salt",
-        if use_arguments {
+        &random_salt(if use_arguments {
             "with_declare_no_abi_and_arguments"
         } else {
             "with_declare_no_abi_and_constructor_calldata"
-        },
+        }),
     );
     let tempdir = create_and_deploy_oz_account().await;
     join_tempdirs(&contract_path, &tempdir);
@@ -841,7 +841,7 @@ async fn test_happy_case_with_declare_nonce() {
     let contract_path = duplicate_contract_directory_with_salt(
         CONTRACTS_DIR.to_string() + "/map",
         "put",
-        "with_declare_nonce",
+        &random_salt("with_declare_nonce"),
     );
     let tempdir = create_and_deploy_oz_account().await;
     join_tempdirs(&contract_path, &tempdir);
