@@ -13,6 +13,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fork cache file names no longer include the query and fragment of the fork URL, so secrets passed as query parameters (e.g. API keys) are not leaked into file names and the same node always maps to the same cache file.
 
+### Cast
+
+#### Added
+
+- `--keystore` and `--keystore-password-env` flags for `sncast account create` and `sncast account import` to store an account's private key in an encrypted keystore referenced from the accounts file. Such accounts are then selected by name with `--account`, like any other account. The keystore password is read from the configured environment variable (or `SNCAST_KEYSTORE_PASSWORD` by default), or prompted for in an interactive terminal.
+
+#### Changed
+
+- *BREAKING*: `--name` is now required for `sncast account deploy`.
+
+#### Removed
+
+- *BREAKING*: Global `--keystore` (`-k`) flag and `keystore` field in `snfoundry.toml`. Starkli-style account files are no longer supported; use `sncast account import --keystore` to add an existing keystore to the accounts file instead.
+- *BREAKING*: `KEYSTORE_PASSWORD` and `CREATE_KEYSTORE_PASSWORD` environment variables. Use `SNCAST_KEYSTORE_PASSWORD` or `--keystore-password-env` instead.
+
 ## [0.65.0] - 2026-11-27
 
 ### Forge
