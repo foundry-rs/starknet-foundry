@@ -443,3 +443,70 @@ pub async fn test_json_output_format() {
         {"links":"transaction: https://sepolia.voyager.online/tx/0x0[..]","title":"account deployment","type":"notification"}
     "#});
 }
+
+#[tokio::test]
+pub async fn test_happy_case_keystore() {
+    let tempdir = tempdir().expect("Unable to create a temporary directory");
+    let accounts_file = "accounts.json";
+
+    let create_args = vec![
+        "--accounts-file",
+        accounts_file,
+        "account",
+        "create",
+        "--url",
+        URL,
+        "--name",
+        "my_account",
+        "--keystore",
+        "keys/my_account.json",
+        "--keystore-password-env",
+        "MY_ACCOUNT_PASSWORD",
+    ];
+    runner(&create_args)
+        .current_dir(tempdir.path())
+        .env("MY_ACCOUNT_PASSWORD", "secret")
+        .stdin("")
+        .assert()
+        .success();
+
+    let accounts_json: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(tempdir.path().join(accounts_file)).unwrap())
+            .unwrap();
+    let account = &accounts_json["accounts"]["SN_SEPOLIA"]["my_account"];
+    assert_eq!(account["signer"]["type"], "keystore");
+    mint_token(
+        account["address"].as_str().unwrap(),
+        9_999_999_999_999_999_999_999_999_999_999,
+    )
+    .await;
+
+    let deploy_args = vec![
+        "--accounts-file",
+        accounts_file,
+        "--json",
+        "account",
+        "deploy",
+        "--url",
+        URL,
+        "--name",
+        "my_account",
+    ];
+    let snapbox = runner(&deploy_args)
+        .current_dir(tempdir.path())
+        .env("MY_ACCOUNT_PASSWORD", "secret")
+        .stdin("")
+        .assert()
+        .success();
+
+    let hash = get_transaction_hash(&snapbox.get_output().stdout);
+    let receipt = get_transaction_receipt(hash).await;
+    assert!(matches!(receipt, DeployAccount(_)));
+
+    let accounts_json: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(tempdir.path().join(accounts_file)).unwrap())
+            .unwrap();
+    let account = &accounts_json["accounts"]["SN_SEPOLIA"]["my_account"];
+    assert_eq!(account["deployed"], true);
+    assert_eq!(account["signer"]["type"], "keystore");
+}

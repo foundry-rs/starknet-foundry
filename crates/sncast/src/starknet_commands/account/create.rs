@@ -106,6 +106,15 @@ pub async fn create(
         repository.ensure_name_available(&ChainId::from(chain_id), &AccountName::new(account)?)?;
     }
 
+    // Fail before fee estimation and password prompts. `KeystoreFile::create` repeats the check
+    // atomically. `symlink_metadata` also catches dangling symlinks.
+    if let SignerSource::Keystore(path) = signer_source {
+        ensure!(
+            path.symlink_metadata().is_err(),
+            "Keystore file {path} already exists"
+        );
+    }
+
     let salt = extract_or_generate_salt(create.salt);
     let class_hash = create
         .resolved_class_hash(config)?

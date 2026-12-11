@@ -5,7 +5,7 @@ use crate::starknet_commands::account::{
     profile_exists, save_account, validate_private_key,
 };
 use crate::starknet_commands::utils::felt_or_id::{ClassHash, ContractAddress};
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use camino::Utf8PathBuf;
 use clap::Args;
 use foundry_ui::UI;
@@ -127,7 +127,11 @@ pub async fn import(
                 None,
             )
         } else if let Some(keystore) = &import.keystore {
-            let keystore = keystore.canonicalize_utf8()?;
+            let keystore = std::path::absolute(keystore)
+                .map_err(anyhow::Error::from)
+                .and_then(|path| Ok(Utf8PathBuf::try_from(path)?))
+                .with_context(|| format!("Failed to resolve keystore path {keystore}"))?;
+            ensure!(keystore.exists(), "Keystore file {keystore} does not exist");
             let spec = KeystoreSpec::new(keystore.clone(), import.keystore_password_env.clone());
             let password = keystore_password(&spec)?;
             let signing_key = KeystoreFile::decrypt(&keystore, &password)?;

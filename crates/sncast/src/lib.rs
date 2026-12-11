@@ -361,7 +361,10 @@ pub fn get_account_record_from_repository(
     if let signers::SignerSpec::Keystore(spec) = &account.signer
         && spec.path().is_relative()
     {
-        let accounts_file = camino::Utf8PathBuf::try_from(std::path::absolute(repository.path())?)?;
+        let accounts_file = std::path::absolute(repository.path())
+            .map_err(anyhow::Error::from)
+            .and_then(|path| Ok(camino::Utf8PathBuf::try_from(path)?))
+            .context("Failed to resolve keystore path relative to accounts file")?;
         let directory = accounts_file
             .parent()
             .context("Accounts file has no parent directory")?;
