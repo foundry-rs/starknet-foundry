@@ -20,8 +20,8 @@ use sncast::helpers::ledger::LedgerKeyLocatorAccount;
 use sncast::helpers::rpc::{RpcArgs, generate_network_flag};
 use sncast::response::account::create::AccountCreateResponse;
 use sncast::signers::{
-    KeystoreFile, KeystoreSpec, LedgerSpec, PrivateKeySpec, SignerSpec, new_keystore_password,
-    parse_password_env_name,
+    KeystoreFile, KeystoreSpec, LedgerSpec, PrivateKeySpec, RuntimeSigner, SignerSpec,
+    new_keystore_password, parse_password_env_name, spec::PrivateKeySource,
 };
 use sncast::{
     AccountType, SignerSource, check_class_hash_exists, check_if_legacy_contract,
@@ -29,7 +29,7 @@ use sncast::{
 };
 use starknet_rust::providers::JsonRpcClient;
 use starknet_rust::providers::jsonrpc::HttpTransport;
-use starknet_rust::signers::{LocalWallet, Signer, SigningKey};
+use starknet_rust::signers::{Signer, SigningKey};
 use starknet_types_core::felt::Felt;
 use std::str::FromStr;
 
@@ -119,14 +119,16 @@ pub async fn create(
         .resolve_optional()?
         .map(validate_private_key)
         .transpose()?;
-    let signing_key =
-        private_key.map_or_else(SigningKey::from_random, SigningKey::from_secret_scalar);
-    let secret = signing_key.secret_scalar();
-    let signer_spec = match signer_source {
-        SignerSource::Ledger(ledger_path) => {
-            SignerSpec::Ledger(LedgerSpec::new(ledger_path.clone()))
-        }
+    check_class_hash_exists(provider, class_hash).await?;
+
+    let (signer_spec, signer, secret) = match signer_source {
+        SignerSource::Ledger(ledger_path) => (
+            SignerSpec::Ledger(LedgerSpec::new(ledger_path.clone())),
+            RuntimeSigner::from(ledger::create_ledger_signer(ledger_path, ui, false).await?),
+            None,
+        ),
         SignerSource::Keystore(path) => {
+            let secret = generate_or_use_private_key(private_key);
             // The CLI path is relative to the invocation directory, not the accounts file.
             // Do not canonicalize: neither the file nor its parent need to exist yet.
             let path = if path.is_absolute() {
@@ -134,29 +136,33 @@ pub async fn create(
             } else {
                 Utf8PathBuf::try_from(std::env::current_dir()?)?.join(path)
             };
-            SignerSpec::Keystore(KeystoreSpec::new(
-                path,
-                create.keystore_password_env.clone(),
-            ))
+            (
+                SignerSpec::Keystore(KeystoreSpec::new(
+                    path,
+                    create.keystore_password_env.clone(),
+                )),
+                RuntimeSigner::from_private_key(secret, PrivateKeySource::Keystore),
+                Some(secret),
+            )
         }
-        SignerSource::AccountsFile => SignerSpec::PrivateKey(PrivateKeySpec::new(secret)),
+        SignerSource::AccountsFile => {
+            let secret = generate_or_use_private_key(private_key);
+            (
+                SignerSpec::PrivateKey(PrivateKeySpec::new(secret)),
+                RuntimeSigner::from_private_key(secret, PrivateKeySource::PrivateKey),
+                Some(secret),
+            )
+        }
     };
-    check_class_hash_exists(provider, class_hash).await?;
 
-    let generation_params = AccountGenerationParams {
+    let (account_record, estimated_fee) = finalize_account_generation(
+        provider,
+        signer,
+        signer_spec,
         salt,
         class_hash,
-        account_type: create.account_type,
+        create.account_type,
         chain_id,
-    };
-
-    let (account_record, estimated_fee) = generate_account(
-        provider,
-        signer_source,
-        ui,
-        signing_key,
-        signer_spec,
-        generation_params,
     )
     .await?;
 
@@ -172,6 +178,7 @@ pub async fn create(
         SignerSpec::Keystore(spec) => {
             let keystore = spec.path();
 
+            let secret = secret.expect("a private key is always generated for a keystore signer");
             create_native_keystore(spec, secret)?;
 
             let account =
@@ -220,46 +227,10 @@ pub async fn create(
     })
 }
 
-struct AccountGenerationParams {
-    salt: Felt,
-    class_hash: Felt,
-    account_type: AccountType,
-    chain_id: Felt,
-}
-
-async fn generate_account(
-    provider: &JsonRpcClient<HttpTransport>,
-    signer_source: &SignerSource,
-    ui: &UI,
-    signing_key: SigningKey,
-    signer_spec: SignerSpec,
-    params: AccountGenerationParams,
-) -> Result<(AccountRecord, u128)> {
-    if let SignerSource::Ledger(ledger_path) = signer_source {
-        let signer = ledger::create_ledger_signer(ledger_path, ui, false).await?;
-        finalize_account_generation(
-            provider,
-            signer,
-            signer_spec,
-            params.salt,
-            params.class_hash,
-            params.account_type,
-            params.chain_id,
-        )
-        .await
-    } else {
-        let signer = LocalWallet::from_signing_key(signing_key);
-        finalize_account_generation(
-            provider,
-            signer,
-            signer_spec,
-            params.salt,
-            params.class_hash,
-            params.account_type,
-            params.chain_id,
-        )
-        .await
-    }
+fn generate_or_use_private_key(private_key: Option<Felt>) -> Felt {
+    private_key
+        .map_or_else(SigningKey::from_random, SigningKey::from_secret_scalar)
+        .secret_scalar()
 }
 
 fn create_native_keystore(spec: &KeystoreSpec, private_key: Felt) -> Result<()> {
