@@ -42,6 +42,27 @@ impl AccountRepository {
             })
     }
 
+    /// Fails with [`AccountsError::DuplicateAccount`] if `name` is already taken on `chain_id`.
+    ///
+    /// Reads without locking, so this is only an early check; [`Self::insert`] still enforces it.
+    /// A missing accounts file has no accounts.
+    pub fn ensure_name_available(
+        &self,
+        chain_id: &ChainId,
+        name: &AccountName,
+    ) -> Result<(), AccountsError> {
+        match self.find(chain_id, name) {
+            Ok(_) => Err(AccountsError::DuplicateAccount {
+                chain_id: *chain_id,
+                account: name.clone(),
+            }),
+            Err(AccountsError::AccountNotFound { .. } | AccountsError::FileNotFound { .. }) => {
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     /// Inserts a record under `name`, creating the accounts file if it does not exist.
     pub fn insert(
         &self,

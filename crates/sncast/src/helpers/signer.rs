@@ -1,42 +1,10 @@
-use anyhow::{Result, bail};
 use camino::Utf8PathBuf;
-use serde::{Deserialize, Serialize};
 use starknet_rust::signers::DerivationPath;
-use starknet_types_core::felt::Felt;
-
-/// Represents the type of signer stored in the accounts file
-// Uses `untagged` + `flatten` for backward compatibility with the existing accounts file format.
-// Downside: deserialization errors are less descriptive than with tagged variants,
-// and field name collisions across variants would silently misbehave.
-#[derive(Deserialize, Serialize, Clone, Debug)]
-#[serde(untagged)]
-pub enum SignerType {
-    Local { private_key: Felt },
-    Ledger { ledger_path: DerivationPath },
-}
-
-impl SignerType {
-    #[must_use]
-    pub fn private_key(&self) -> Option<Felt> {
-        match self {
-            SignerType::Local { private_key } => Some(*private_key),
-            SignerType::Ledger { .. } => None,
-        }
-    }
-
-    #[must_use]
-    pub fn ledger_path(&self) -> Option<&DerivationPath> {
-        match self {
-            SignerType::Ledger { ledger_path } => Some(ledger_path),
-            SignerType::Local { .. } => None,
-        }
-    }
-}
 
 /// Represents the source of the signer for account operations
 #[derive(Debug, Clone, Default)]
 pub enum SignerSource {
-    /// Use a keystore file at the given path
+    /// Create a native account backed by an encrypted keystore.
     Keystore(Utf8PathBuf),
     /// Use a Ledger device with the given derivation path
     Ledger(DerivationPath),
@@ -46,13 +14,14 @@ pub enum SignerSource {
 }
 
 impl SignerSource {
-    pub fn new(keystore: Option<Utf8PathBuf>, ledger_path: Option<DerivationPath>) -> Result<Self> {
-        match (keystore, ledger_path) {
-            (Some(path), None) => Ok(SignerSource::Keystore(path)),
-            (None, Some(path)) => Ok(SignerSource::Ledger(path)),
-            (None, None) => Ok(SignerSource::AccountsFile),
+    #[must_use]
+    pub fn new(ledger_path: Option<DerivationPath>, keystore: Option<Utf8PathBuf>) -> Self {
+        match (ledger_path, keystore) {
+            (Some(path), None) => Self::Ledger(path),
+            (None, Some(path)) => Self::Keystore(path),
+            (None, None) => Self::AccountsFile,
             (Some(_), Some(_)) => {
-                bail!("keystore and ledger cannot be used together")
+                unreachable!("clap rejects --keystore together with Ledger options")
             }
         }
     }

@@ -97,3 +97,17 @@ If passed, a profile with corresponding name will be added to the local snfoundr
 Optional.
 
 If passed, the command will not trigger an interactive prompt to add an account as a default
+
+## `--keystore <PATH>`
+Optional.
+
+Use an existing encrypted keystore as this native account's signer. Relative paths are resolved against the current working directory and stored as absolute paths.
+
+Conflicts with: `--private-key`, `--private-key-file`, `--ledger-path`, `--ledger-account-id`.
+
+## `--keystore-password-env <ENVIRONMENT_VARIABLE>`
+Optional. Requires `--keystore`.
+
+Record the environment-variable name from which subsequent commands should read this account's keystore password. The password itself is never stored. If not passed, `SNCAST_KEYSTORE_PASSWORD` is used.
+
+The variable is also read immediately to decrypt the imported keystore. If it is unset and the command runs in an interactive terminal, you are prompted for the password instead.

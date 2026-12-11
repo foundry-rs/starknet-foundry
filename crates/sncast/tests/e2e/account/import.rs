@@ -1,5 +1,5 @@
 use crate::helpers::constants::{
-    DEVNET_OZ_CLASS_HASH_CAIRO_0, DEVNET_PREDEPLOYED_ACCOUNT_ADDRESS, URL,
+    ACCOUNT_FILE_PATH, DEVNET_OZ_CLASS_HASH_CAIRO_0, DEVNET_PREDEPLOYED_ACCOUNT_ADDRESS, URL,
 };
 use crate::helpers::insta::set_snapshot_suffix;
 use crate::helpers::runner::runner;
@@ -872,4 +872,142 @@ pub async fn test_use_url_from_config() {
         .current_dir(temp_dir.path());
 
     snapbox.assert().success();
+}
+
+#[tokio::test]
+async fn native_keystore_import_persists_absolute_invocation_path() {
+    use sncast::signers::KeystoreFile;
+    use starknet_types_core::felt::Felt;
+
+    let directory = tempdir().unwrap();
+    let cwd = Utf8PathBuf::try_from(directory.path().canonicalize().unwrap()).unwrap();
+    let key = cwd.join("keys/alice.json");
+    KeystoreFile::create(&key, Felt::ONE, "secret").unwrap();
+    let original_key = fs::read(&key).unwrap();
+    runner(&[
+        "--accounts-file",
+        "registry/accounts.json",
+        "account",
+        "import",
+        "--url",
+        URL,
+        "--name",
+        "alice",
+        "--address",
+        "0x123",
+        "--class-hash",
+        DEVNET_OZ_CLASS_HASH_CAIRO_0,
+        "--type",
+        "oz",
+        "--keystore",
+        "keys/alice.json",
+        "--keystore-password-env",
+        "NATIVE_KEY_PASSWORD",
+        "--silent",
+    ])
+    .current_dir(&cwd)
+    .env_remove("SNCAST_KEYSTORE_PASSWORD")
+    .env("NATIVE_KEY_PASSWORD", "secret")
+    .stdin("")
+    .assert()
+    .success();
+
+    let registry: serde_json::Value =
+        serde_json::from_slice(&fs::read(cwd.join("registry/accounts.json")).unwrap()).unwrap();
+    let signer = &registry["accounts"]["SN_SEPOLIA"]["alice"]["signer"];
+    assert_eq!(signer["path"], key.as_str());
+    assert_eq!(signer["password_env"], "NATIVE_KEY_PASSWORD");
+    assert_eq!(signer["type"], "keystore");
+    assert_eq!(fs::read(&key).unwrap(), original_key);
+}
+
+#[tokio::test]
+async fn native_keystore_import_does_not_fall_back_when_password_env_unset() {
+    use sncast::signers::KeystoreFile;
+    use starknet_types_core::felt::Felt;
+
+    let directory = tempdir().unwrap();
+    let cwd = Utf8PathBuf::try_from(directory.path().canonicalize().unwrap()).unwrap();
+    KeystoreFile::create(&cwd.join("alice.json"), Felt::ONE, "secret").unwrap();
+
+    let output = runner(&[
+        "--accounts-file",
+        "accounts.json",
+        "account",
+        "import",
+        "--url",
+        URL,
+        "--name",
+        "alice",
+        "--address",
+        "0x123",
+        "--class-hash",
+        DEVNET_OZ_CLASS_HASH_CAIRO_0,
+        "--type",
+        "oz",
+        "--keystore",
+        "alice.json",
+        "--keystore-password-env",
+        "NATIVE_KEY_PASSWORD",
+        "--silent",
+    ])
+    .current_dir(&cwd)
+    .env_remove("NATIVE_KEY_PASSWORD")
+    .env("SNCAST_KEYSTORE_PASSWORD", "secret")
+    .stdin("")
+    .assert()
+    .failure();
+
+    assert_stderr_contains(
+        output,
+        "Error: keystore password environment variable `NATIVE_KEY_PASSWORD` is not set; set it or use an interactive terminal",
+    );
+    assert!(!cwd.join("accounts.json").exists());
+}
+
+#[tokio::test]
+async fn keystore_import_rejects_taken_name_before_password_prompt() {
+    use sncast::signers::KeystoreFile;
+    use starknet_types_core::felt::Felt;
+
+    let directory = tempdir().unwrap();
+    let cwd = Utf8PathBuf::try_from(directory.path().canonicalize().unwrap()).unwrap();
+    fs::copy(ACCOUNT_FILE_PATH, cwd.join("accounts.json")).unwrap();
+    let accounts_before = fs::read(cwd.join("accounts.json")).unwrap();
+    KeystoreFile::create(&cwd.join("alice.json"), Felt::ONE, "secret").unwrap();
+
+    // No password is available, so reaching the password prompt would fail with a different error.
+    let output = runner(&[
+        "--accounts-file",
+        "accounts.json",
+        "account",
+        "import",
+        "--url",
+        URL,
+        "--name",
+        "user1",
+        "--address",
+        "0x123",
+        "--class-hash",
+        DEVNET_OZ_CLASS_HASH_CAIRO_0,
+        "--type",
+        "oz",
+        "--keystore",
+        "alice.json",
+        "--silent",
+    ])
+    .current_dir(&cwd)
+    .env_remove("SNCAST_KEYSTORE_PASSWORD")
+    .stdin("")
+    .assert()
+    .failure();
+
+    assert_stderr_contains(
+        output,
+        "Error: account `user1` already exists for chain ID `SN_SEPOLIA`",
+    );
+    assert_eq!(
+        fs::read(cwd.join("accounts.json")).unwrap(),
+        accounts_before
+    );
 }
