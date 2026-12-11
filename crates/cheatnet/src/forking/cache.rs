@@ -263,11 +263,18 @@ impl ForkCache {
     }
 }
 
-fn cache_file_path_from_fork_config(
+#[must_use]
+pub fn cache_file_path_from_fork_config(
     url: &Url,
     BlockNumber(block_number): BlockNumber,
     cache_dir: &Utf8Path,
 ) -> Utf8PathBuf {
+    // Drop the query and fragment, so that e.g. auth tokens passed as query parameters
+    // don't end up in the file name and the same node always maps to the same cache file
+    let mut url = url.clone();
+    url.set_query(None);
+    url.set_fragment(None);
+
     let re = Regex::new(r"[^a-zA-Z0-9]").unwrap();
 
     // replace non-alphanumeric characters with underscores
@@ -277,4 +284,31 @@ fn cache_file_path_from_fork_config(
         "{sanitized_path}_{block_number}_v{}.json",
         cache_version()
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cache_file_path_ignores_query_and_fragment() {
+        let cache_dir = Utf8Path::new("cache");
+        let block_number = BlockNumber(123);
+
+        let plain = Url::parse("http://188.34.188.184:7070/rpc/v0_10").unwrap();
+        let with_query =
+            Url::parse("http://188.34.188.184:7070/rpc/v0_10?ci_token=abc123#frag").unwrap();
+
+        let plain_path = cache_file_path_from_fork_config(&plain, block_number, cache_dir);
+        let query_path = cache_file_path_from_fork_config(&with_query, block_number, cache_dir);
+
+        assert_eq!(plain_path, query_path);
+        assert_eq!(
+            plain_path,
+            cache_dir.join(format!(
+                "http___188_34_188_184_7070_rpc_v0_10_123_v{}.json",
+                cache_version()
+            ))
+        );
+    }
 }

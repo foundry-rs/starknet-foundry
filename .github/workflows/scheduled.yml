@@ -35,9 +35,13 @@ jobs:
   test-forge-unit-and-integration:
     if: github.event.repository.fork == false
     runs-on: ubuntu-latest
+    env:
+      PATHFINDER_CI_TOKEN: ${{ secrets.PATHFINDER_CI_TOKEN }}
     needs: get-scarb-versions
     strategy:
       fail-fast: false
+      # Limit concurrent jobs for Dependabot PRs to avoid hitting the RPC node rate limits.
+      max-parallel: ${{ github.actor == 'dependabot[bot]' && 1 || 3 }}
       matrix:
         version: ${{ fromJSON(needs.get-scarb-versions.outputs.versions) }}
 
@@ -51,16 +55,23 @@ jobs:
           scarb-version: ${{ matrix.version }}
           cache: false
       - uses: software-mansion/setup-universal-sierra-compiler@v1.0.1
+      - uses: taiki-e/install-action@v2.90.11
+        with:
+          tool: nextest@0.9.98
 
-      - run: cargo test --profile ci --lib -p forge
-      - run: cargo test --profile ci -p forge integration --features non_exact_gas_assertions
+      - run: cargo nextest run --profile ${{ github.actor == 'dependabot[bot]' && 'ci-forge-external' || 'default' }} --no-fail-fast --cargo-profile ci --lib -p forge
+      - run: cargo nextest run --profile ${{ github.actor == 'dependabot[bot]' && 'ci-forge-external' || 'default' }} --no-fail-fast --cargo-profile ci -p forge --features non_exact_gas_assertions integration
 
   test-forge-e2e:
     if: github.event.repository.fork == false
     runs-on: ubuntu-latest
+    env:
+      PATHFINDER_CI_TOKEN: ${{ secrets.PATHFINDER_CI_TOKEN }}
     needs: get-scarb-versions
     strategy:
       fail-fast: false
+      # Limit concurrent jobs for Dependabot PRs to avoid hitting the RPC node rate limits.
+      max-parallel: ${{ github.actor == 'dependabot[bot]' && 1 || 3 }}
       matrix:
         version: ${{ fromJSON(needs.get-scarb-versions.outputs.versions) }}
 
@@ -102,15 +113,22 @@ jobs:
           set -euo pipefail
           curl -sSL --fail --retry 5 --retry-all-errors --connect-timeout 10 -H "Authorization: Bearer ${{ github.token }}" https://raw.githubusercontent.com/software-mansion/cairo-coverage/main/scripts/install.sh | sh
           cairo-coverage --version
+      - uses: taiki-e/install-action@v2.90.11
+        with:
+          tool: nextest@0.9.98
 
-      - run: cargo test --profile ci -p forge --features scheduled_latest_scarb_only e2e
+      - run: cargo nextest run --profile ${{ github.actor == 'dependabot[bot]' && 'ci-forge-external' || 'default' }} --no-fail-fast --cargo-profile ci -p forge --features scheduled_latest_scarb_only e2e
 
   test-cast:
     if: github.event.repository.fork == false
     runs-on: ubuntu-latest
+    env:
+      PATHFINDER_CI_TOKEN: ${{ secrets.PATHFINDER_CI_TOKEN }}
     needs: get-scarb-versions
     strategy:
       fail-fast: false
+      # Limit concurrent jobs for Dependabot PRs to avoid hitting the RPC node rate limits.
+      max-parallel: ${{ github.actor == 'dependabot[bot]' && 1 || 3 }}
       matrix:
         version: ${{ fromJSON(needs.get-scarb-versions.outputs.versions) }}
 
@@ -139,7 +157,7 @@ jobs:
         with:
           tool: nextest@0.9.98
 
-      - run: cargo nextest run --no-fail-fast --cargo-profile ci -p sncast
+      - run: cargo nextest run --profile ${{ github.actor == 'dependabot[bot]' && 'ci-cast-external' || 'default' }} --no-fail-fast --cargo-profile ci -p sncast
 
   get-version:
     name: Get current foundry version

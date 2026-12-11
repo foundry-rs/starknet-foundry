@@ -2,6 +2,25 @@
 fail-fast = false
 retries = 0
 
+# Used by sncast tests on CI for external contributors and dependabot only: retry failed tests after 60s (e.g. on RPC rate limiting, HTTP 429).
+# Profile-level setting has the lowest precedence, so per-test `retries` overrides from [profile.default] still apply.
+[profile.ci-cast-external]
+retries = { backoff = "fixed", count = 2, delay = "60s" }
+
+# Used by snforge tests on CI for external contributors and dependabot only: retry only tests that fork from a node (send network requests) after 60s.
+[profile.ci-forge-external]
+
+[[profile.ci-forge-external.overrides]]
+filter = """package(forge) and (
+    test(/fork/)
+    | test(/^e2e::backtrace::/)
+    | test(=integration::spy_events::capture_cairo0_event)
+    | test(=e2e::build_trace_data::trace_is_produced_even_if_contract_panics)
+    | test(=e2e::running::detailed_resources_mixed_resources)
+    | test(=e2e::running::test_interact_with_state)
+)"""
+retries = { backoff = "fixed", count = 2, delay = "60s" }
+
 [test-groups]
 devnet-sequential = { max-threads = 1 }
 ledger = { max-threads = 1 }

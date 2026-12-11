@@ -2,7 +2,7 @@ use crate::helpers::constants::{CONTRACTS_DIR, DEVNET_OZ_CLASS_HASH_CAIRO_0, URL
 use crate::helpers::fixtures::{
     copy_directory_to_tempdir, create_and_deploy_account, create_and_deploy_oz_account,
     duplicate_contract_directory_with_salt, get_accounts_path, get_transaction_by_hash,
-    get_transaction_hash, get_transaction_receipt, join_tempdirs,
+    get_transaction_hash, get_transaction_receipt, join_tempdirs, random_salt,
 };
 use crate::helpers::output::get_declared_class_hash_from_json_output;
 use crate::helpers::runner::runner;
@@ -473,7 +473,7 @@ async fn test_contract_already_declared() {
     let tempdir = duplicate_contract_directory_with_salt(
         CONTRACTS_DIR.to_string() + "/map",
         "put",
-        "8512851",
+        &random_salt("8512851"),
     );
     let accounts_json_path = get_accounts_path("tests/data/accounts/accounts.json");
 
@@ -508,7 +508,7 @@ async fn test_contract_already_declared_estimate_fee() {
     let contract_path = duplicate_contract_directory_with_salt(
         CONTRACTS_DIR.to_string() + "/map",
         "put",
-        "74362345",
+        &random_salt("74362345"),
     );
     let tempdir = create_and_deploy_oz_account().await;
     join_tempdirs(&contract_path, &tempdir);

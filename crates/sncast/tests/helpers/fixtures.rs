@@ -378,6 +378,13 @@ pub fn copy_file(src_path: impl AsRef<std::path::Path>, dest_path: impl AsRef<st
     .expect("Failed to copy the file");
 }
 
+/// Appends a random suffix to `salt`, so that each test run (including nextest retries)
+/// produces a contract with a different class hash.
+#[must_use]
+pub fn random_salt(salt: &str) -> String {
+    format!("{salt}_{:x}", rand::random::<u64>())
+}
+
 #[must_use]
 pub fn duplicate_contract_directory_with_salt(
     src_dir: impl AsRef<Utf8Path>,
