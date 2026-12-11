@@ -1,10 +1,11 @@
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 
 use camino::Utf8Path;
 use starknet_rust::signers::SigningKey;
 use starknet_types_core::felt::Felt;
 
-use crate::helpers::filesystem::{ensure_regular_file, set_owner_only_permissions};
+use crate::helpers::filesystem::ensure_regular_file;
 use crate::signers::{KeystoreError, SignerError};
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -45,23 +46,44 @@ impl KeystoreFile {
             })?,
         }
 
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|source| KeystoreError::CreateDirectory {
-                keystore_file_parent_path: parent.to_path_buf(),
-                source,
-            })?;
-        }
+        let parent = path
+            .parent()
+            .filter(|parent| !parent.as_str().is_empty())
+            .unwrap_or(Utf8Path::new("."));
+        fs::create_dir_all(parent).map_err(|source| KeystoreError::CreateDirectory {
+            keystore_file_parent_path: parent.to_path_buf(),
+            source,
+        })?;
+
+        // Write to a temporary file in the same directory and move it into place only once it is
+        // complete and owner-only. On any failure the temporary file is removed on drop, so nothing
+        // is left at `path`.
+        let write_error = |source| KeystoreError::Write {
+            path: path.to_owned(),
+            source,
+        };
+        let temporary = tempfile::Builder::new()
+            .prefix(".sncast-tmp-")
+            .permissions(fs::Permissions::from_mode(0o600))
+            .tempfile_in(parent)
+            .map_err(write_error)?;
 
         SigningKey::from_secret_scalar(private_key)
-            .save_as_keystore(path, password)
+            .save_as_keystore(temporary.path(), password)
             .map_err(|source| KeystoreError::Create {
                 path: path.to_owned(),
                 source,
             })?;
 
-        set_owner_only_permissions(path).map_err(|source| KeystoreError::SetSecretPermissions {
-            path: path.to_owned(),
-            source,
+        // Never overwrites, which also covers a file created at `path` after the check above.
+        temporary.persist_noclobber(path).map_err(|error| {
+            if error.error.kind() == std::io::ErrorKind::AlreadyExists {
+                KeystoreError::AlreadyExists {
+                    path: path.to_owned(),
+                }
+            } else {
+                write_error(error.error)
+            }
         })?;
 
         Ok(())
@@ -114,6 +136,22 @@ mod tests {
                 0o600
             );
         }
+    }
+
+    #[test]
+    fn create_leaves_no_temporary_files() {
+        let directory = tempdir().unwrap();
+        let path = Utf8PathBuf::from_path_buf(directory.path().join("alice.json")).unwrap();
+
+        KeystoreFile::create(&path, Felt::ONE, "secret").unwrap();
+        // A second attempt fails before writing anything.
+        KeystoreFile::create(&path, Felt::TWO, "secret").unwrap_err();
+
+        let entries: Vec<_> = fs::read_dir(directory.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(entries, ["alice.json"]);
     }
 
     #[cfg(unix)]

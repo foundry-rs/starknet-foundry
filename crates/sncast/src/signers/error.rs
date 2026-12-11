@@ -92,8 +92,8 @@ pub enum KeystoreError {
         source: io::Error,
     },
 
-    #[error("failed to set secret permissions for the keystore at {path}")]
-    SetSecretPermissions {
+    #[error("failed to write the keystore file at {path}")]
+    Write {
         path: Utf8PathBuf,
         #[source]
         source: io::Error,
