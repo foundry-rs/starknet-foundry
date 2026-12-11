@@ -1143,6 +1143,39 @@ async fn native_keystore_creation_rejects_empty_password_env(password_env: Optio
 }
 
 #[tokio::test]
+async fn keystore_creation_rejects_empty_password_env_name() {
+    let directory = tempdir().unwrap();
+    let cwd = Utf8PathBuf::try_from(directory.path().canonicalize().unwrap()).unwrap();
+
+    let output = runner(&[
+        "--accounts-file",
+        "accounts.json",
+        "account",
+        "create",
+        "--url",
+        URL,
+        "--name",
+        "alice",
+        "--keystore",
+        "alice.json",
+        "--keystore-password-env",
+        "",
+        "--type",
+        "oz",
+    ])
+    .current_dir(&cwd)
+    .assert()
+    .failure();
+
+    assert_stderr_contains(
+        output,
+        "error: invalid value '' for '--keystore-password-env <KEYSTORE_PASSWORD_ENV>': environment variable name must not be empty",
+    );
+    assert!(!cwd.join("alice.json").exists());
+    assert!(!cwd.join("accounts.json").exists());
+}
+
+#[tokio::test]
 async fn keystore_creation_rejects_taken_name_before_password_prompt() {
     let directory = tempdir().unwrap();
     let cwd = Utf8PathBuf::try_from(directory.path().canonicalize().unwrap()).unwrap();

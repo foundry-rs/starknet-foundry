@@ -18,6 +18,7 @@ use sncast::helpers::rpc::RpcArgs;
 use sncast::response::account::import::AccountImportResponse;
 use sncast::signers::{
     KeystoreFile, KeystoreSpec, LedgerSpec, PrivateKeySpec, SignerSpec, keystore_password,
+    parse_password_env_name,
 };
 use sncast::{AccountType, check_class_hash_exists, get_chain_id, handle_rpc_error};
 use starknet_rust::core::types::{BlockId, BlockTag, StarknetError};
@@ -77,7 +78,7 @@ pub struct Import {
     /// Name of the environment variable holding the keystore password (e.g. `ALICE_PASSWORD`).
     /// Only the name is stored in the accounts file, never the password. If omitted,
     /// `SNCAST_KEYSTORE_PASSWORD` is used
-    #[arg(long, requires = "keystore")]
+    #[arg(long, requires = "keystore", value_parser = parse_password_env_name)]
     pub keystore_password_env: Option<String>,
 }
 

@@ -7,6 +7,19 @@ use camino::Utf8Path;
 
 pub const SNCAST_KEYSTORE_PASSWORD_ENV: &str = "SNCAST_KEYSTORE_PASSWORD";
 
+/// Clap value parser for `--keystore-password-env`.
+///
+/// Rejects names that can never be set as an environment variable.
+pub fn parse_password_env_name(name: &str) -> Result<String, String> {
+    if name.trim().is_empty() {
+        return Err("environment variable name must not be empty".to_owned());
+    }
+    if name.contains(['=', '\0']) {
+        return Err("environment variable name must not contain `=` or NUL".to_owned());
+    }
+    Ok(name.to_owned())
+}
+
 /// Resolves the password for an existing keystore.
 ///
 /// See [`resolve_password`] for the lookup rules.
@@ -78,4 +91,20 @@ fn prompt_password(
         }
     }
     Ok(password)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_password_env_name;
+
+    #[test]
+    fn password_env_name_parser() {
+        assert_eq!(
+            parse_password_env_name("ALICE_PASSWORD").unwrap(),
+            "ALICE_PASSWORD"
+        );
+        for invalid in ["", "  ", "A=B", "A\0B"] {
+            assert!(parse_password_env_name(invalid).is_err(), "{invalid:?}");
+        }
+    }
 }

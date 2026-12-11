@@ -21,6 +21,7 @@ use sncast::helpers::rpc::{RpcArgs, generate_network_flag};
 use sncast::response::account::create::AccountCreateResponse;
 use sncast::signers::{
     KeystoreFile, KeystoreSpec, LedgerSpec, PrivateKeySpec, SignerSpec, new_keystore_password,
+    parse_password_env_name,
 };
 use sncast::{
     AccountType, SignerSource, check_class_hash_exists, check_if_legacy_contract,
@@ -71,7 +72,7 @@ pub struct Create {
     /// Name of the environment variable holding the keystore password (e.g. `ALICE_PASSWORD`).
     /// Only the name is stored in the accounts file, never the password. If omitted,
     /// `SNCAST_KEYSTORE_PASSWORD` is used
-    #[arg(long, requires = "keystore")]
+    #[arg(long, requires = "keystore", value_parser = parse_password_env_name)]
     pub keystore_password_env: Option<String>,
 }
 
