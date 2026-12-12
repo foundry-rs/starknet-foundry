@@ -269,6 +269,21 @@ fn snap_debugging_trace_events_component_empty_list() {
     assert_cleaned_output!(output);
 }
 
+#[test]
+fn snap_debugging_trace_mock_call() {
+    let temp = setup_package("mock_call");
+
+    let output = test_runner(&temp)
+        .arg("--trace-verbosity")
+        .arg("standard")
+        .env("SNFORGE_DETERMINISTIC_OUTPUT", "1")
+        .assert()
+        .success();
+
+    // Mocked calls are not part of the output yet, see #4045
+    assert_cleaned_output!(output);
+}
+
 fn test_output(trace_message_fn: fn(&str, &str) -> String, package_name: &str) -> String {
     formatdoc! {r"
         [..]Compiling[..]
