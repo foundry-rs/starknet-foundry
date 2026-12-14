@@ -323,6 +323,7 @@ pub struct MutationResult<T> {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
 pub enum MigrationOutcome {
     NotRequired {
         version: SourceVersion,

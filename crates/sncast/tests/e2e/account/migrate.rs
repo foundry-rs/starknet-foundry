@@ -173,9 +173,9 @@ pub async fn test_json_migration(original: &str, migrated: bool) {
     .success();
     let response: Value = serde_json::from_slice(&output.get_output().stdout).unwrap();
     let outcome = if migrated {
-        json!({"Performed": {"from": "v1", "to": "v2", "backup_path": "accounts.json.v1.bak"}})
+        json!({"status": "performed", "from": "v1", "to": "v2", "backup_path": "accounts.json.v1.bak"})
     } else {
-        json!({"NotRequired": {"version": "v2"}})
+        json!({"status": "not_required", "version": "v2"})
     };
     assert_eq!(
         response,
