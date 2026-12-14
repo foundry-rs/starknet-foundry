@@ -6,8 +6,7 @@ use core::str;
 use foundry_ui::UI;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use serde_json::{Map, Value, json};
-use sncast::helpers::account::load_accounts;
+use serde_json::{Value, json};
 use sncast::helpers::braavos::BraavosAccountFactory;
 use sncast::helpers::configuration::CastConfig;
 use sncast::helpers::constants::{
@@ -15,13 +14,12 @@ use sncast::helpers::constants::{
 };
 use sncast::helpers::fee::FeeSettings;
 use sncast::helpers::rpc::RpcArgs;
-use sncast::{AccountType, apply_optional_fields, get_chain_id, get_keystore_password};
+use sncast::{AccountType, apply_optional_fields, get_chain_id};
 use sncast::{get_account, get_provider};
 use starknet_rust::accounts::{
     Account, AccountFactory, ArgentAccountFactory, ExecutionV3, OpenZeppelinAccountFactory,
 };
 use starknet_rust::core::types::{Call, InvokeTransactionResult, Transaction, TransactionReceipt};
-use starknet_rust::core::utils::get_contract_address;
 use starknet_rust::core::utils::get_selector_from_name;
 use starknet_rust::providers::JsonRpcClient;
 use starknet_rust::providers::jsonrpc::HttpTransport;
@@ -30,32 +28,9 @@ use starknet_types_core::felt::Felt;
 use std::env;
 use std::fs;
 use std::io::BufRead;
+use std::path::Path;
 use tempfile::{TempDir, tempdir};
 use url::Url;
-
-pub async fn deploy_keystore_account() {
-    let keystore_path = "tests/data/keystore/predeployed_key.json";
-    let account_path = "tests/data/keystore/predeployed_account.json";
-    let private_key =
-        SigningKey::from_keystore(keystore_path, "123").expect("Failed to get private_key");
-
-    let contents = fs::read_to_string(account_path).expect("Failed to read keystore account file");
-    let items: Value = serde_json::from_str(&contents)
-        .unwrap_or_else(|_| panic!("Failed to parse keystore account file at = {account_path}"));
-
-    let deployment_info = items
-        .get("deployment")
-        .expect("Failed to get deployment key");
-    let address = get_from_json_as_str(deployment_info, "address");
-
-    deploy_oz_account(
-        address,
-        DEVNET_OZ_CLASS_HASH_CAIRO_0,
-        "0xa5d90c65b1b1339",
-        private_key,
-    )
-    .await;
-}
 
 pub async fn deploy_cairo_0_account() {
     let (address, salt, private_key) = get_account_deployment_data("oz_cairo_0");
@@ -153,17 +128,16 @@ async fn deploy_account_to_devnet<T: AccountFactory + Sync>(factory: T, address:
 }
 
 fn get_account_deployment_data(account: &str) -> (String, String, SigningKey) {
-    let items =
-        load_accounts(&Utf8PathBuf::from(ACCOUNT_FILE_PATH)).expect("Failed to load accounts");
+    let accounts_file_contents = fs::read_to_string(Utf8PathBuf::from(ACCOUNT_FILE_PATH))
+        .expect("Failed to load default accounts file");
+    let accounts_json: serde_json::Value =
+        serde_json::from_str(&accounts_file_contents).expect("Failed to parse accounts.json");
 
-    let account_data = items
-        .get("alpha-sepolia")
-        .and_then(|accounts| accounts.get(account))
-        .unwrap_or_else(|| panic!("Failed to get {account} account"));
+    let account_data = &accounts_json["accounts"]["SN_SEPOLIA"][account];
 
-    let address = get_from_json_as_str(account_data, "address");
-    let salt = get_from_json_as_str(account_data, "salt");
-    let private_key = get_from_json_as_str(account_data, "private_key");
+    let address = account_data["address"].as_str().unwrap();
+    let salt = account_data["salt"].as_str().unwrap();
+    let private_key = account_data["signer"]["private_key"].as_str().unwrap();
 
     let private_key = SigningKey::from_secret_scalar(
         private_key
@@ -172,13 +146,6 @@ fn get_account_deployment_data(account: &str) -> (String, String, SigningKey) {
     );
 
     (address.to_string(), salt.to_string(), private_key)
-}
-
-fn get_from_json_as_str<'a>(entry: &'a Value, key: &str) -> &'a str {
-    entry
-        .get(key)
-        .and_then(Value::as_str)
-        .unwrap_or_else(|| panic!("Failed to get {key} key"))
 }
 
 pub async fn invoke_contract(
@@ -216,11 +183,6 @@ pub async fn invoke_contract(
         selector: get_selector_from_name(entry_point_name)
             .unwrap_or_else(|_| panic!("Could not get selector from {entry_point_name}")),
         calldata,
-    };
-
-    let account = match account {
-        sncast::AccountVariant::LocalWallet(acc) => acc,
-        sncast::AccountVariant::Ledger(_) => panic!("Ledger account not supported in test"),
     };
 
     let execution = account.execute_v3(vec![call]);
@@ -430,54 +392,8 @@ pub fn copy_directory_to_tempdir(src_dir: impl AsRef<Utf8Path>) -> TempDir {
     temp_dir
 }
 
-pub fn get_address_from_keystore(
-    keystore_path: impl AsRef<std::path::Path>,
-    account_path: impl AsRef<std::path::Path>,
-    password: &str,
-    account_type: &AccountType,
-) -> Felt {
-    let contents = std::fs::read_to_string(account_path).unwrap();
-    let items: Map<String, serde_json::Value> = serde_json::from_str(&contents).unwrap();
-    let deployment = items.get("deployment").unwrap();
-
-    let private_key = SigningKey::from_keystore(
-        keystore_path,
-        get_keystore_password(password).unwrap().as_str(),
-    )
-    .unwrap();
-    let salt = Felt::from_hex(
-        deployment
-            .get("salt")
-            .and_then(serde_json::Value::as_str)
-            .unwrap(),
-    )
-    .unwrap();
-    let class_hash = match account_type {
-        AccountType::Braavos => BRAAVOS_BASE_ACCOUNT_CLASS_HASH,
-        AccountType::OpenZeppelin | AccountType::Ready => Felt::from_hex(
-            deployment
-                .get("class_hash")
-                .and_then(serde_json::Value::as_str)
-                .unwrap(),
-        )
-        .unwrap(),
-    };
-
-    let calldata = match account_type {
-        AccountType::OpenZeppelin | AccountType::Braavos => {
-            vec![private_key.verifying_key().scalar()]
-        }
-        // This is a serialization of `Signer` enum for the variant `StarknetSigner` from the Ready account code
-        // One stands for `None` for the guardian argument
-        AccountType::Ready => {
-            vec![Felt::ZERO, private_key.verifying_key().scalar(), Felt::ONE]
-        }
-    };
-
-    get_contract_address(salt, class_hash, &calldata, Felt::ZERO)
-}
 #[must_use]
-pub fn get_accounts_path(relative_path_from_cargo_toml: &str) -> String {
+pub fn get_accounts_path(relative_path_from_cargo_toml: impl AsRef<Path>) -> String {
     use std::path::PathBuf;
     let manifest_dir = env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR not set");
     let binding = PathBuf::from(manifest_dir).join(relative_path_from_cargo_toml);
@@ -486,17 +402,6 @@ pub fn get_accounts_path(relative_path_from_cargo_toml: &str) -> String {
         .expect("Failed to convert path to string")
         .to_string()
 }
-#[must_use]
-pub fn get_keystores_path(relative_path_from_cargo_toml: &str) -> String {
-    use std::path::PathBuf;
-    let manifest_dir = env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR not set");
-    let binding = PathBuf::from(manifest_dir).join(relative_path_from_cargo_toml);
-    binding
-        .to_str()
-        .expect("Failed to convert path to string")
-        .to_string()
-}
-
 pub async fn create_and_deploy_oz_account() -> TempDir {
     create_and_deploy_account(OZ_CLASS_HASH, AccountType::OpenZeppelin).await
 }
@@ -527,16 +432,16 @@ pub async fn create_and_deploy_account(class_hash: Felt, account_type: AccountTy
 
     runner(&args).current_dir(tempdir.path()).assert().success();
 
-    let contents = fs::read_to_string(tempdir.path().join(accounts_file)).unwrap();
-    let items: Value = serde_json::from_str(&contents).unwrap();
+    let accounts_file_contents = fs::read_to_string(tempdir.path().join(accounts_file))
+        .expect("Failed to load default accounts file");
+    let accounts_json: serde_json::Value =
+        serde_json::from_str(&accounts_file_contents).expect("Failed to parse accounts.json");
 
-    mint_token(
-        items["alpha-sepolia"]["my_account"]["address"]
-            .as_str()
-            .unwrap(),
-        u128::MAX,
-    )
-    .await;
+    let account_address = &accounts_json["accounts"]["SN_SEPOLIA"]["my_account"]["address"]
+        .as_str()
+        .expect("Failed to get the address of my_account");
+
+    mint_token(account_address, u128::MAX).await;
 
     let args = vec![
         "--accounts-file",

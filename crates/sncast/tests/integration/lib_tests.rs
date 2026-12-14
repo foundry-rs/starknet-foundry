@@ -3,14 +3,26 @@ use crate::helpers::constants::{
 };
 use crate::helpers::fixtures::create_test_provider;
 
+use async_trait::async_trait;
 use camino::Utf8PathBuf;
 use foundry_ui::UI;
+use serde_json::json;
 use shared::rpc::{get_rpc_version, is_expected_version};
+use sncast::accounts::{AccountDeploymentService, AccountType};
 use sncast::helpers::configuration::CastConfig;
 use sncast::helpers::rpc::RpcArgs;
-use sncast::{check_if_legacy_contract, get_account, get_provider};
+use sncast::helpers::{dry_run::DryRunArgs, fee::FeeArgs};
+use sncast::{ValidatedWaitParams, WaitForTx, check_if_legacy_contract, get_account, get_provider};
+use starknet_rust::accounts::Account;
+use starknet_rust::core::crypto::Signature;
 use starknet_rust::macros::felt;
+use starknet_rust::providers::jsonrpc::{HttpTransport, JsonRpcClient};
+use starknet_rust::signers::{Signer, SignerInteractivityContext, VerifyingKey};
+use starknet_types_core::felt::Felt;
+use std::convert::Infallible;
 use url::Url;
+use wiremock::matchers::{body_partial_json, method};
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 #[tokio::test]
 async fn test_get_provider() {
@@ -54,10 +66,11 @@ async fn test_get_account_no_file() {
         network: None,
     };
     let account = get_account(&config, &provider, &rpc_args, &UI::default()).await;
-    let err = account.unwrap_err();
-    assert!(
-        err.to_string()
-            .contains("Accounts file = tests/data/accounts/nonexistentfile.json does not exist!")
+    let err = account.unwrap_err().to_string();
+
+    insta::assert_snapshot!(
+        err,
+        @"Accounts file = tests/data/accounts/nonexistentfile.json does not exist! If you do not have an account create one with `account create` command or if you're using a custom accounts file, make sure to supply correct path to it with `--accounts-file` argument."
     );
 }
 
@@ -74,11 +87,9 @@ async fn test_get_account_invalid_file() {
         network: None,
     };
     let account = get_account(&config, &provider, &rpc_args, &UI::default()).await;
-    let err = account.unwrap_err();
-    assert!(err
-        .to_string()
-        .contains("Failed to parse field `alpha-sepolia.?` in file 'tests/data/accounts/invalid_format.json': expected `,` or `}` at line 8 column 9")
-    );
+    let err = format!("{:#}", account.unwrap_err());
+
+    insta::assert_snapshot!(err, @"invalid accounts file `tests/data/accounts/invalid_format.json`: not valid JSON: expected `,` or `}` at line 8 column 9");
 }
 
 #[tokio::test]
@@ -117,7 +128,7 @@ async fn test_get_account_no_user_for_network() {
     let err = account.unwrap_err();
     assert!(
         err.to_string()
-            .contains("Account = user100 not found under network = alpha-sepolia")
+            .contains("Account = user100 not found under chain ID = SN_SEPOLIA")
     );
 }
 
@@ -134,11 +145,9 @@ async fn test_get_account_failed_to_convert_field_elements() {
         network: None,
     };
     let account1 = get_account(&config, &provider, &rpc_args, &UI::default()).await;
-    let err = account1.unwrap_err();
+    let err = format!("{:#}", account1.unwrap_err());
 
-    assert!(err.to_string().contains(
-        "Failed to parse field `alpha-sepolia.with_invalid_private_key` in file 'tests/data/accounts/faulty_accounts_invalid_felt.json': data did not match any variant of untagged enum SignerType at line 9 column 9"
-    ));
+    insta::assert_snapshot!(err, @"invalid accounts file `tests/data/accounts/faulty_accounts_invalid_felt.json`: invalid value at `accounts.SN_SEPOLIA.with_invalid_private_key.signer`: expected hex string to be prefixed by '0x' at line 14 column 7");
 }
 
 // TODO (#1690): Move this test to the shared crate and execute it for a real node
@@ -172,4 +181,84 @@ async fn test_check_if_legacy_contract_by_address() {
         .await
         .unwrap();
     assert!(!is_legacy);
+}
+
+struct FailingSigner;
+
+#[derive(Debug, thiserror::Error)]
+#[error("Account signing rejected")]
+struct SigningError(#[source] std::io::Error);
+
+#[async_trait]
+impl Signer for FailingSigner {
+    type GetPublicKeyError = Infallible;
+    type SignError = SigningError;
+
+    async fn get_public_key(&self) -> Result<VerifyingKey, Self::GetPublicKeyError> {
+        Ok(VerifyingKey::from_scalar(Felt::ONE))
+    }
+
+    async fn sign_hash(&self, _hash: &Felt) -> Result<Signature, Self::SignError> {
+        Err(SigningError(std::io::Error::other("Signer disconnected")))
+    }
+
+    fn is_interactive(&self, _context: SignerInteractivityContext<'_>) -> bool {
+        true
+    }
+}
+
+#[tokio::test]
+async fn test_deploy_preserves_signing_error_and_source() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(body_partial_json(json!({"method": "starknet_getNonce"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": 1,
+            "jsonrpc": "2.0",
+            "result": "0x0"
+        })))
+        .mount(&server)
+        .await;
+    let provider = JsonRpcClient::new(HttpTransport::new(server.uri().parse::<Url>().unwrap()));
+
+    // Supply all fee bounds so the failure occurs while signing the send request,
+    // not during fee estimation.
+    let fee_args = FeeArgs {
+        l1_gas: Some(1),
+        l1_gas_price: Some(1),
+        l2_gas: Some(1),
+        l2_gas_price: Some(1),
+        l1_data_gas: Some(1),
+        l1_data_gas_price: Some(1),
+        tip: Some(0),
+        ..Default::default()
+    };
+    let error = AccountDeploymentService::deploy(
+        &provider,
+        AccountType::OpenZeppelin,
+        Felt::ONE,
+        FailingSigner,
+        Felt::ONE,
+        Felt::ONE,
+        starknet_rust::core::utils::get_contract_address(
+            Felt::ONE,
+            Felt::ONE,
+            &[Felt::ONE],
+            Felt::ZERO,
+        ),
+        fee_args,
+        DryRunArgs::default(),
+        WaitForTx {
+            wait: false,
+            wait_params: ValidatedWaitParams::default(),
+            show_ui_outputs: false,
+        },
+        &UI::default(),
+    )
+    .await
+    .unwrap_err();
+
+    assert_eq!(error.to_string(), "Account signing rejected");
+    assert_eq!(error.root_cause().to_string(), "Signer disconnected");
+    assert!(error.root_cause().is::<std::io::Error>());
 }

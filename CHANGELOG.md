@@ -13,6 +13,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fork cache file names no longer include the query and fragment of the fork URL, so secrets passed as query parameters (e.g. API keys) are not leaked into file names and the same node always maps to the same cache file.
 
+### Cast
+
+#### Added
+
+- `--keystore` and `--keystore-password-env` flags for `sncast account create` and `sncast account import` to store an account's private key in an encrypted keystore referenced from the accounts file. Such accounts are then selected by name with `--account`, like any other account. The keystore password is read from the configured environment variable (or `SNCAST_KEYSTORE_PASSWORD` by default), or prompted for in an interactive terminal.
+- `sncast account delete --chain-id` for selecting the account's chain, including custom chains.
+- `sncast account migrate` command to update the schema of the accounts file to latest version.
+
+#### Changed
+
+- *BREAKING*: `--name` is now required for `sncast account deploy`.
+- *BREAKING*: `sncast account list` text output is now grouped by chain ID instead of network, and each JSON account entry includes its `chain_id` instead of `network`. Each entry's signer is now a tagged nested `signer` object (`{ "type": "private_key" | "keystore" | "ledger", ... }`) that replaces the flat `private_key` and `ledger_path` fields; private keys remain hidden (the `signer` object is omitted for private-key accounts) unless `--display-private-keys` is passed.
+- Account mutations automatically upgrade legacy accounts files to schema V2 and save the original as a `.v1.bak` file.
+- *BREAKING*: `sncast show-config` reports canonical chain IDs (`SN_MAIN` and `SN_SEPOLIA`) instead of legacy network aliases.
+- `sncast account delete --network-name` is deprecated in favor of `--chain-id`. Legacy aliases are normalized to chain IDs; custom identifiers must be valid Starknet chain IDs.
+
+#### Removed
+
+- *BREAKING*: Global `--keystore` (`-k`) flag and `keystore` field in `snfoundry.toml`. Starkli-style account files are no longer supported; use `sncast account import --keystore` to add an existing keystore to the accounts file instead.
+- *BREAKING*: `KEYSTORE_PASSWORD` and `CREATE_KEYSTORE_PASSWORD` environment variables. Use `SNCAST_KEYSTORE_PASSWORD` or `--keystore-password-env` instead.
+
 ## [0.65.0] - 2026-11-27
 
 ### Forge
