@@ -5,22 +5,26 @@ use crate::starknet_commands::account::{
     profile_exists, save_account, validate_private_key,
 };
 use crate::starknet_commands::utils::felt_or_id::{ClassHash, ContractAddress};
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
+use camino::Utf8PathBuf;
 use clap::Args;
 use foundry_ui::UI;
-use sncast::accounts::AccountRepository;
+use sncast::accounts::{AccountDeploymentService, AccountName, AccountRepository, ChainId};
 use sncast::check_if_legacy_contract;
 use sncast::helpers::configuration::CastConfig;
 use sncast::helpers::ledger;
 use sncast::helpers::ledger::LedgerKeyLocatorAccount;
 use sncast::helpers::rpc::RpcArgs;
 use sncast::response::account::import::AccountImportResponse;
-use sncast::signers::{LedgerSpec, PrivateKeySpec, SignerSpec};
+use sncast::signers::{
+    KeystoreFile, KeystoreSpec, LedgerSpec, PrivateKeySpec, SignerSpec, keystore_password,
+    parse_password_env_name,
+};
 use sncast::{AccountType, check_class_hash_exists, get_chain_id, handle_rpc_error};
 use starknet_rust::core::types::{BlockId, BlockTag, StarknetError};
 use starknet_rust::providers::jsonrpc::{HttpTransport, JsonRpcClient};
 use starknet_rust::providers::{Provider, ProviderError};
-use starknet_rust::signers::SigningKey;
+use starknet_rust::signers::{LocalWallet, SigningKey};
 use starknet_types_core::felt::Felt;
 
 #[derive(Args, Debug)]
@@ -62,6 +66,20 @@ pub struct Import {
 
     #[command(flatten)]
     pub ledger_key_locator: LedgerKeyLocatorAccount,
+
+    /// Use an existing encrypted keystore as the native account signer
+    #[arg(
+        long,
+        conflicts_with = "ledger_key_locator_account",
+        conflicts_with = "private_key_input"
+    )]
+    pub keystore: Option<Utf8PathBuf>,
+
+    /// Name of the environment variable holding the keystore password (e.g. `ALICE_PASSWORD`).
+    /// Only the name is stored in the accounts file, never the password. If omitted,
+    /// `SNCAST_KEYSTORE_PASSWORD` is used
+    #[arg(long, requires = "keystore", value_parser = parse_password_env_name)]
+    pub keystore_password_env: Option<String>,
 }
 
 impl Import {
@@ -92,21 +110,45 @@ pub async fn import(
 
     let address = import.resolved_address(config)?;
     let class_hash = import.resolved_class_hash(config)?;
+    let chain_id = get_chain_id(provider).await?;
 
-    let (signer, public_key) = if let Some(ledger_path) = import.ledger_key_locator.resolve(ui) {
-        let public_key = ledger::get_ledger_public_key(&ledger_path, ui).await?;
-        (SignerSpec::Ledger(LedgerSpec::new(ledger_path)), public_key)
-    } else {
-        let key_felt = import.private_key_args.resolve_or_prompt()?;
-        let key_felt = validate_private_key(key_felt)?;
+    // Check the name before resolving the signer.
+    if let Some(account_name) = account_name.as_deref() {
+        repository
+            .ensure_name_available(&ChainId::from(chain_id), &AccountName::new(account_name)?)?;
+    }
 
-        let signing_key = SigningKey::from_secret_scalar(key_felt);
-        let public_key = signing_key.verifying_key().scalar();
-        (
-            SignerSpec::PrivateKey(PrivateKeySpec::new(key_felt)),
-            public_key,
-        )
-    };
+    let (signer, public_key, local_key) =
+        if let Some(ledger_path) = import.ledger_key_locator.resolve(ui) {
+            let public_key = ledger::get_ledger_public_key(&ledger_path, ui).await?;
+            (
+                SignerSpec::Ledger(LedgerSpec::new(ledger_path)),
+                public_key,
+                None,
+            )
+        } else if let Some(keystore) = &import.keystore {
+            let keystore = std::path::absolute(keystore)
+                .map_err(anyhow::Error::from)
+                .and_then(|path| Ok(Utf8PathBuf::try_from(path)?))
+                .with_context(|| format!("Failed to resolve keystore path {keystore}"))?;
+            ensure!(keystore.exists(), "Keystore file {keystore} does not exist");
+            let spec = KeystoreSpec::new(keystore.clone(), import.keystore_password_env.clone());
+            let password = keystore_password(&spec)?;
+            let signing_key = KeystoreFile::decrypt(&keystore, &password)?;
+            let public_key = signing_key.verifying_key().scalar();
+            (SignerSpec::Keystore(spec), public_key, Some(signing_key))
+        } else {
+            let key_felt = import.private_key_args.resolve_or_prompt()?;
+            let key_felt = validate_private_key(key_felt)?;
+
+            let signing_key = SigningKey::from_secret_scalar(key_felt);
+            let public_key = signing_key.verifying_key().scalar();
+            (
+                SignerSpec::PrivateKey(PrivateKeySpec::new(key_felt)),
+                public_key,
+                Some(signing_key),
+            )
+        };
 
     let fetched_class_hash = match provider
         .get_class_hash_at(BlockId::Tag(BlockTag::PreConfirmed), address)
@@ -137,19 +179,29 @@ pub async fn import(
         );
     };
 
-    let chain_id = get_chain_id(provider).await?;
-
     if let Some(salt) = import.salt {
-        let computed_address = compute_account_address(
-            salt,
-            class_hash,
-            import.account_type,
-            chain_id,
-            &signer,
-            provider,
-            ui,
-        )
-        .await?;
+        let computed_address = if let Some(signing_key) = local_key {
+            AccountDeploymentService::compute_address(
+                provider,
+                import.account_type,
+                class_hash,
+                LocalWallet::from_signing_key(signing_key),
+                salt,
+                chain_id,
+            )
+            .await?
+        } else {
+            compute_account_address(
+                salt,
+                class_hash,
+                import.account_type,
+                chain_id,
+                &signer,
+                provider,
+                ui,
+            )
+            .await?
+        };
         ensure!(
             computed_address == address,
             "Computed address {computed_address:#x} does not match the provided address {address:#x}. Please ensure that the provided salt, class hash, and account type are correct."
@@ -182,7 +234,6 @@ pub async fn import(
         &import.rpc,
         account_name.as_str(),
         repository.path(),
-        None,
         config,
     )?;
 

@@ -8,11 +8,10 @@ use starknet_rust::signers::{
 use starknet_types_core::felt::Felt;
 
 use crate::helpers::ledger::{self, SncastLedgerTransport};
-use crate::signers::error::KeystoreError;
 use crate::signers::spec::PrivateKeySource;
 use crate::signers::{
-    KeystoreSpec, PrivateKeySpec, SignerError, SignerKind, SignerOperationError, SignerSpec,
-    keystore_password,
+    KeystoreFile, KeystoreSpec, PrivateKeySpec, SignerError, SignerKind, SignerOperationError,
+    SignerSpec, keystore_password,
 };
 use foundry_ui::UI;
 
@@ -48,12 +47,7 @@ impl RuntimeSigner {
     /// Resolves the keystore password and decrypts the keystore file.
     pub fn from_keystore(spec: &KeystoreSpec) -> Result<Self, SignerError> {
         let password = keystore_password(spec)?;
-        let key = SigningKey::from_keystore(spec.path(), &password).map_err(|source| {
-            KeystoreError::Decrypt {
-                path: spec.path().to_owned(),
-                source,
-            }
-        })?;
+        let key = KeystoreFile::decrypt(spec.path(), &password)?;
         Ok(Self::LocalWallet {
             signer: LocalWallet::from_signing_key(key),
             source: PrivateKeySource::Keystore,

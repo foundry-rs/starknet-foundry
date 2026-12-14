@@ -34,11 +34,28 @@ pub enum KeystoreError {
     )]
     PasswordUnavailable,
 
+    #[error(
+        "keystore password environment variable `{variable}` is not set; set it or use an interactive terminal"
+    )]
+    PasswordEnvUnset { variable: String },
+
+    #[error("keystore password environment variable `{variable}` is set but empty")]
+    PasswordEnvEmpty { variable: String },
+
+    #[error("keystore password environment variable `{variable}` does not contain valid UTF-8")]
+    PasswordEnvNotUnicode { variable: String },
+
+    #[error("keystore password must not be empty")]
+    EmptyPassword,
+
     #[error("failed to read keystore password from the terminal")]
     InteractivePassword {
         #[source]
         source: io::Error,
     },
+
+    #[error("keystore passwords do not match")]
+    PasswordMismatch,
 
     #[error("failed to decrypt keystore `{path}`")]
     Decrypt {
@@ -46,6 +63,44 @@ pub enum KeystoreError {
         #[source]
         source: StarknetKeystoreError,
     },
+
+    #[error("failed to create keystore at {path}")]
+    Create {
+        path: Utf8PathBuf,
+        #[source]
+        source: StarknetKeystoreError,
+    },
+
+    #[error("failed to create the keystore file's parent directory at {keystore_file_parent_path}")]
+    CreateDirectory {
+        keystore_file_parent_path: Utf8PathBuf,
+        #[source]
+        source: io::Error,
+    },
+
+    #[error("failed to remove the keystore from {path}")]
+    Remove {
+        path: Utf8PathBuf,
+        #[source]
+        source: io::Error,
+    },
+
+    #[error("failed to inspect the keystore at {path}")]
+    Inspect {
+        path: Utf8PathBuf,
+        #[source]
+        source: io::Error,
+    },
+
+    #[error("failed to write the keystore file at {path}")]
+    Write {
+        path: Utf8PathBuf,
+        #[source]
+        source: io::Error,
+    },
+
+    #[error("keystore at {path} already exists")]
+    AlreadyExists { path: Utf8PathBuf },
 }
 
 #[derive(Debug, Error)]
