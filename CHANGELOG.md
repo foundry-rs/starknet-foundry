@@ -18,10 +18,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 #### Added
 
 - `--keystore` and `--keystore-password-env` flags for `sncast account create` and `sncast account import` to store an account's private key in an encrypted keystore referenced from the accounts file. Such accounts are then selected by name with `--account`, like any other account. The keystore password is read from the configured environment variable (or `SNCAST_KEYSTORE_PASSWORD` by default), or prompted for in an interactive terminal.
+- `sncast account delete --chain-id` for selecting the account's chain, including custom chains.
+- `sncast account migrate` command to update the schema of the accounts file to latest version.
 
 #### Changed
 
 - *BREAKING*: `--name` is now required for `sncast account deploy`.
+- *BREAKING*: `sncast account list` text output is now grouped by chain ID instead of network, and each JSON account entry includes its `chain_id` instead of `network`. Each entry's signer is now a tagged nested `signer` object (`{ "type": "private_key" | "keystore" | "ledger", ... }`) that replaces the flat `private_key` and `ledger_path` fields; private keys remain hidden (the `signer` object is omitted for private-key accounts) unless `--display-private-keys` is passed.
+- Account mutations automatically upgrade legacy accounts files to schema V2 and save the original as a `.v1.bak` file.
+- *BREAKING*: `sncast show-config` reports canonical chain IDs (`SN_MAIN` and `SN_SEPOLIA`) instead of legacy network aliases.
+- `sncast account delete --network-name` is deprecated in favor of `--chain-id`. Legacy aliases are normalized to chain IDs; custom identifiers must be valid Starknet chain IDs.
 
 #### Removed
 
@@ -63,11 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `sncast account delete` confirmation prompt now defaults to "No".
 - *BREAKING*: `sncast verify` no longer accepts both `--url` and `--network` flags.
 - Cosmetic improvement: section headings in `get state-update`, `get block` and `ledger sign-hash` output are now bold, and `ledger sign-hash` prints `Hash signature` without a trailing colon.
-- *BREAKING*: `sncast account list` text output is now grouped by chain ID, and its JSON output is now `{ "accounts_file", "accounts": [...] }`, where each account entry includes its `chain_id` and `name`. Each entry's signer is now a tagged nested `signer` object (`{ "type": "private_key" | "keystore" | "ledger", ... }`) that replaces the flat `private_key` and `ledger_path` fields; private keys remain hidden (the `signer` object is omitted for private-key accounts) unless `--display-private-keys` is passed.
+- *BREAKING*: `sncast account list` text output is now grouped by network, and its JSON output is now `{ "accounts_file", "accounts": [...] }`, where each account entry includes its `network` and `name`.
 - `sncast completions` along with `--json` flag will result with an error.
-- Account mutations automatically upgrade legacy accounts files to schema V2 and save the original as a `.v1.bak` file.
-- *BREAKING*: `sncast show-config` reports canonical chain IDs (`SN_MAIN` and `SN_SEPOLIA`) instead of legacy network aliases.
-- `sncast account delete --network-name` is deprecated in favor of `--chain-id`. Legacy aliases are normalized to chain IDs; custom identifiers must be valid Starknet chain IDs.
 
 #### Fixed
 
