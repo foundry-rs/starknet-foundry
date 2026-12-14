@@ -10,4 +10,4 @@ Writes use a same-directory sidecar lockfile to coordinate concurrent writers. T
 
 Every account in a V1 or V2 accounts file must have an `address`. An accounts file containing an entry without one is rejected as a whole, and it is not migrated. Before schema version 2, `sncast account create` and `sncast account import` always wrote an address to the accounts file.
 
-This command migrates the native accounts file only. Older versions of `sncast account create --keystore` instead wrote a separate account JSON file, which omits the address until the account is deployed. To convert such a file and its keystore, or a starkli account, use [`import-starkli`](./import-starkli.md).
+This command migrates the native accounts file only. Older versions of `sncast account create --keystore` instead wrote a separate account JSON file, which omits the address until the account is deployed.
