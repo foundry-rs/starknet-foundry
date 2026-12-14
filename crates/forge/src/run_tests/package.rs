@@ -187,7 +187,7 @@ fn sum_test_cases_from_test_target(
     test_cases
         .iter()
         .filter(|test_case| {
-            partitioning_config.is_in_partition(&sanitize_test_case_name(&test_case.name))
+            partitioning_config.is_in_partition(&sanitize_test_case_name(&test_case.compiled_name))
         })
         .count()
 }

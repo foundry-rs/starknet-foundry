@@ -21,7 +21,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use universal_sierra_compiler_api::representation::RawCasmProgram;
 
-pub mod per_block;
 pub mod raw;
 pub mod with_config;
 pub mod with_config_resolved;
@@ -107,5 +106,10 @@ pub struct TestTarget<C> {
 pub struct TestCase<C> {
     pub test_details: TestDetails,
     pub name: String,
+    /// Name of the compiled test this test case comes from. Name filters and partitioning use it.
+    ///
+    /// Differs from `name` only for tests split per block (see [`per_block`]), so all blocks of
+    /// a test are selected together.
+    pub compiled_name: String,
     pub config: C,
 }

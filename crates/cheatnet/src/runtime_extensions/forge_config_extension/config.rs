@@ -144,7 +144,7 @@ impl RawForkConfig {
     /// Splits a config that lists multiple blocks into one single-block config per block,
     /// paired with its block number.
     ///
-    /// Returns `None` if the config selects a single block.
+    /// Returns `None` for non `block_numbers` configs.
     #[must_use]
     pub fn split_per_block(&self) -> Option<Vec<(u64, RawForkConfig)>> {
         match self {

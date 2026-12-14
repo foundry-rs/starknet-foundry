@@ -35,6 +35,7 @@ pub async fn resolve_config(
 
         test_cases.push(TestCaseWithResolvedConfig::new(
             &case.name,
+            &case.compiled_name,
             case.test_details.clone(),
             TestCaseResolvedConfig {
                 available_gas: case.config.available_gas,
@@ -169,6 +170,7 @@ mod tests {
     ) -> TestCaseWithConfig {
         TestCaseWithConfig {
             name: name.to_string(),
+            compiled_name: name.to_string(),
             config: TestCaseConfig {
                 available_gas: None,
                 ignored,

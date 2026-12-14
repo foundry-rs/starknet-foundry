@@ -230,7 +230,7 @@ fn with_skip_fork_tests_env() {
 }
 
 #[test]
-fn block_numbers_filtering() {
+fn block_numbers_filtering_selects_all_blocks() {
     let temp =
         setup_package_with_file_patterns(Package::Name("forking".to_string()), BASE_FILE_PATTERNS);
     temp.child("tests/block_numbers.cairo")
@@ -247,6 +247,32 @@ fn block_numbers_filtering() {
         ))
         .unwrap();
 
+    // Filters select all blocks of a test, by the name of the test in code.
+    let output = test_runner(&temp)
+        .args([
+            "--exact",
+            "forking_integrationtest::block_numbers::per_block",
+        ])
+        .assert()
+        .code(0);
+
+    assert_stdout_contains(
+        output,
+        indoc! {r"
+        [..]Compiling[..]
+        [..]Finished[..]
+
+
+        Collected 2 test(s) from forking package
+        Running 0 test(s) from src/
+        Running 2 test(s) from tests/
+        [PASS] forking_integrationtest::block_numbers::per_block_block_54060 [..]
+        [PASS] forking_integrationtest::block_numbers::per_block_block_54061 [..]
+        Tests: 2 passed, 0 failed, 0 ignored, 6 filtered out
+        "},
+    );
+
+    // Selecting a single block is not supported.
     let output = test_runner(&temp)
         .arg("per_block_block_54061")
         .assert()
@@ -259,34 +285,8 @@ fn block_numbers_filtering() {
         [..]Finished[..]
 
 
-        Collected 1 test(s) from forking package
-        Running 0 test(s) from src/
-        Running 1 test(s) from tests/
-        [PASS] forking_integrationtest::block_numbers::per_block_block_54061 [..]
-        Tests: 1 passed, 0 failed, 0 ignored, 7 filtered out
-        "},
-    );
-
-    let output = test_runner(&temp)
-        .args([
-            "--exact",
-            "forking_integrationtest::block_numbers::per_block_block_54060",
-        ])
-        .assert()
-        .code(0);
-
-    assert_stdout_contains(
-        output,
-        indoc! {r"
-        [..]Compiling[..]
-        [..]Finished[..]
-
-
-        Collected 1 test(s) from forking package
-        Running 0 test(s) from src/
-        Running 1 test(s) from tests/
-        [PASS] forking_integrationtest::block_numbers::per_block_block_54060 [..]
-        Tests: 1 passed, 0 failed, 0 ignored, 7 filtered out
+        Collected 0 test(s) from forking package
+        Tests: 0 passed, 0 failed, 0 ignored, 7 filtered out
         "},
     );
 }

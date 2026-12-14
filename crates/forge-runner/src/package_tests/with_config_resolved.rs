@@ -24,9 +24,15 @@ pub fn sanitize_test_case_name(name: &str) -> String {
 
 impl TestCaseWithResolvedConfig {
     #[must_use]
-    pub fn new(name: &str, test_details: TestDetails, config: TestCaseResolvedConfig) -> Self {
+    pub fn new(
+        name: &str,
+        compiled_name: &str,
+        test_details: TestDetails,
+        config: TestCaseResolvedConfig,
+    ) -> Self {
         Self {
             name: sanitize_test_case_name(name),
+            compiled_name: sanitize_test_case_name(compiled_name),
             test_details,
             config,
         }

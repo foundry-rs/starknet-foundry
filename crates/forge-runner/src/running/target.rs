@@ -3,7 +3,6 @@ use crate::{
     forge_config::ForgeTrackedResource,
     package_tests::{
         TestDetails, TestTargetLocation,
-        per_block::split_per_block,
         raw::TestTargetRaw,
         with_config::{TestCaseWithConfig, TestTargetWithConfig},
         with_config_resolved::sanitize_test_case_name,
@@ -17,6 +16,7 @@ use cairo_lang_sierra::{
     program::{GenFunction, StatementIdx, TypeDeclaration},
 };
 use camino::Utf8Path;
+use cheatnet::runtime_extensions::forge_config_extension::config::RawForkConfig;
 use rayon::iter::IntoParallelIterator;
 use rayon::iter::ParallelIterator;
 use std::{collections::HashMap, sync::Arc};
@@ -122,7 +122,7 @@ fn collect_matched_cases(
 ) -> (Vec<MatchedTestCase>, usize) {
     match name_filter {
         NameFilter::ExactMatch(_) => {
-            let mut matched_cases = vec![];
+            let mut matched_case = None;
             let mut filtered_out_count = 0;
 
             for case in executables {
@@ -133,8 +133,8 @@ fn collect_matched_cases(
                     .into();
                 let sanitized_name = sanitize_test_case_name(&raw_name);
 
-                if name_filter.may_match_before_split_per_block(&sanitized_name) {
-                    matched_cases.push(MatchedTestCase {
+                if name_filter.matches(&sanitized_name) {
+                    matched_case = Some(MatchedTestCase {
                         id: case.id,
                         name: raw_name,
                     });
@@ -143,7 +143,7 @@ fn collect_matched_cases(
                 }
             }
 
-            (matched_cases, filtered_out_count)
+            (matched_case.into_iter().collect(), filtered_out_count)
         }
         NameFilter::Match(_) => {
             let mut matched_cases = vec![];
@@ -157,7 +157,7 @@ fn collect_matched_cases(
                     .into();
                 let sanitized_name = sanitize_test_case_name(&debug_name);
 
-                if name_filter.may_match_before_split_per_block(&sanitized_name) {
+                if name_filter.matches(&sanitized_name) {
                     matched_cases.push(MatchedTestCase {
                         id: case.id,
                         name: debug_name,
@@ -198,6 +198,7 @@ fn build_test_case_with_config(
 
     Ok(TestCaseWithConfig {
         config: raw_config.into(),
+        compiled_name: name.clone(),
         name,
         test_details,
     })
@@ -222,4 +223,25 @@ fn build_test_details(
         sierra_entry_point_statement_idx: func.entry_point.0,
         parameter_types: map_types(&func.signature.param_types),
     }
+}
+
+fn split_per_block(test_case: TestCaseWithConfig) -> Vec<TestCaseWithConfig> {
+    let Some(per_block) = test_case
+        .config
+        .fork_config
+        .as_ref()
+        .and_then(RawForkConfig::split_per_block)
+    else {
+        return vec![test_case];
+    };
+
+    per_block
+        .into_iter()
+        .map(|(block_number, fork_config)| {
+            let mut case = test_case.clone();
+            case.name = format!("{}_block_{block_number}", test_case.name);
+            case.config.fork_config = Some(fork_config);
+            case
+        })
+        .collect()
 }

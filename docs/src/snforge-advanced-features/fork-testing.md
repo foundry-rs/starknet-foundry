@@ -100,7 +100,7 @@ To run the same test on several blocks, pass a list of block numbers in the `blo
 It can be used both with a fork name from `Scarb.toml` and with `url`, e.g. `#[fork(url: "http://example.com", block_numbers: [123, 456])]`.
 
 `snforge` creates a separate test for each block, named `<test_name>_block_<block_number>`.
-Each of them can be filtered and is reported like any other test.
+Each of them is reported like any other test. Test filters (e.g. `snforge test <name>`, `--exact`, `--skip`) and `--partition` use the name of the test in code, so they always select all of its blocks. Selecting a single block is not supported.
 
 ```rust
 {{#include ../../listings/fork_testing/tests/block_numbers.cairo}}
@@ -109,7 +109,6 @@ Each of them can be filtered and is reported like any other test.
 > 📝 **Note**
 > `block_numbers` cannot be combined with `block_number`, `block_hash` or `block_tag`.
 > Block numbers can be provided as decimal or hex numbers and must not repeat.
-> When running with `--partition`, all blocks of a test run in the same partition.
 
 ## Testing Forked Contracts
 
