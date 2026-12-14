@@ -2,8 +2,7 @@ use crate::helpers::constants::{
     DEVNET_ACCOUNTS_NUMBER, DEVNET_FORK_BLOCK_NUMBER, DEVNET_SEED, URL,
 };
 use crate::helpers::fixtures::{
-    deploy_braavos_account, deploy_cairo_0_account, deploy_keystore_account,
-    deploy_latest_oz_account, deploy_ready_account,
+    deploy_braavos_account, deploy_cairo_0_account, deploy_latest_oz_account, deploy_ready_account,
 };
 use shared::test_utils::nextest::is_nextest;
 use shared::test_utils::node_url::testnet_node_url;
@@ -94,7 +93,6 @@ fn start_devnet() {
 
     let rt = Runtime::new().expect("Could not instantiate Runtime");
 
-    rt.block_on(deploy_keystore_account());
     rt.block_on(deploy_cairo_0_account());
     rt.block_on(deploy_latest_oz_account());
     rt.block_on(deploy_ready_account());
