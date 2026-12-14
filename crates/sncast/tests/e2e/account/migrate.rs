@@ -129,6 +129,24 @@ pub async fn test_invalid_format() {
 }
 
 #[tokio::test]
+pub async fn test_file_does_not_exist() {
+    let tempdir = tempdir().expect("Unable to create a temporary directory");
+    let accounts_file = "nonexistent.json";
+
+    let args = vec!["--accounts-file", accounts_file, "account", "migrate"];
+
+    let snapbox = runner(&args).current_dir(tempdir.path());
+
+    snapbox.assert().failure().stderr_eq(indoc!(
+        r"
+        Command: account migrate
+        Error: accounts file `nonexistent.json` does not exist
+        "
+    ));
+    assert!(!tempdir.path().join(accounts_file).exists());
+}
+
+#[tokio::test]
 pub async fn test_unsupported_version() {
     let tempdir = tempdir().expect("Unable to create a temporary directory");
     let accounts_file = "unsupported_version.json";
