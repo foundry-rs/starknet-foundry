@@ -142,13 +142,6 @@ impl AccountRepository {
         self.accounts_file.path().exists()
     }
 
-    #[must_use]
-    pub fn backup_path(&self, source_version: SourceVersion) -> Utf8PathBuf {
-        let path = self.accounts_file.path();
-        let file_name = path.file_name().expect("regular file should have a name");
-        path.with_file_name(format!("{file_name}.{source_version}.bak"))
-    }
-
     /// Reads the accounts file without locking it; see [`LockableFile::read_if_exists`].
     ///
     /// A missing file is [`AccountsError::FileNotFound`]; an existing blank file is an empty registry.
@@ -221,7 +214,19 @@ impl AccountRepository {
             !source_version.is_latest() && !original_contents.trim_ascii().is_empty();
 
         let migration_outcome = if needs_backup {
-            let backup_path = self.write_backup(&original_contents, source_version)?;
+            // The canonical `locked_file.path()` would always be correct, but it is absolute and
+            // the backup path is shown to the user, so it is used only when the given path is a symlink.
+            let accounts_file = if self.accounts_file.path().is_symlink() {
+                locked_file.path()
+            } else {
+                self.accounts_file.path()
+            };
+            let backup_path = backup_path(accounts_file, source_version);
+            filesystem::write_atomic(&backup_path, &original_contents).map_to_accounts_error(
+                StorageOperation::Write,
+                FileType::Backup,
+                &backup_path,
+            )?;
             MigrationOutcome::Performed {
                 from: source_version,
                 to: SourceVersion::LATEST,
@@ -248,22 +253,13 @@ impl AccountRepository {
             migration_outcome,
         })
     }
+}
 
-    fn write_backup(
-        &self,
-        contents: &[u8],
-        source_version: SourceVersion,
-    ) -> Result<Utf8PathBuf, AccountsError> {
-        let path = self.backup_path(source_version);
-
-        filesystem::write_atomic(&path, contents).map_to_accounts_error(
-            StorageOperation::Write,
-            FileType::Backup,
-            &path,
-        )?;
-
-        Ok(path)
-    }
+fn backup_path(accounts_file: &Utf8Path, source_version: SourceVersion) -> Utf8PathBuf {
+    let file_name = accounts_file
+        .file_name()
+        .expect("regular file should have a name");
+    accounts_file.with_file_name(format!("{file_name}.{source_version}.bak"))
 }
 
 #[derive(Clone, Copy)]
@@ -417,7 +413,7 @@ mod tests {
                 version: SourceVersion::LATEST
             }
         );
-        assert!(!repository.backup_path(SourceVersion::V1).exists());
+        assert!(!backup_path(&path, SourceVersion::V1).exists());
 
         let original = format!("\n {} \n", std::fs::read_to_string(&path).unwrap());
         std::fs::write(&path, &original).unwrap();
@@ -428,7 +424,7 @@ mod tests {
             }
         );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
-        assert!(!repository.backup_path(SourceVersion::V1).exists());
+        assert!(!backup_path(&path, SourceVersion::V1).exists());
 
         let chain_id = "SN_SEPOLIA".parse().unwrap();
         let name = AccountName::new("alice").unwrap();
@@ -637,7 +633,7 @@ mod tests {
             .insert_with_generated_name("SN_SEPOLIA".parse().unwrap(), record(1))
             .unwrap();
 
-        let backup_path = repository.backup_path(SourceVersion::V1);
+        let backup_path = backup_path(&path, SourceVersion::V1);
         assert_eq!(
             result.migration_outcome,
             MigrationOutcome::Performed {
@@ -651,6 +647,37 @@ mod tests {
     }
 
     #[test]
+    fn migration_of_symlinked_file_writes_backup_next_to_target() {
+        let directory = tempdir().unwrap();
+        let root = Utf8PathBuf::try_from(directory.path().canonicalize().unwrap()).unwrap();
+        let (target_dir, link_dir) = (root.join("real"), root.join("link"));
+        std::fs::create_dir_all(&target_dir).unwrap();
+        std::fs::create_dir_all(&link_dir).unwrap();
+        let target = target_dir.join("accounts.json");
+        let link = link_dir.join("accounts.json");
+        std::fs::write(&target, "{}").unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        let outcome = AccountRepository::try_new(&link)
+            .unwrap()
+            .update_to_latest_schema()
+            .unwrap();
+
+        let backup_path = target_dir.join("accounts.json.v1.bak");
+        assert_eq!(
+            outcome,
+            MigrationOutcome::Performed {
+                from: SourceVersion::V1,
+                to: SourceVersion::LATEST,
+                backup_path: backup_path.clone(),
+            }
+        );
+        assert_eq!(std::fs::read_to_string(&backup_path).unwrap(), "{}");
+        assert!(!link_dir.join("accounts.json.v1.bak").exists());
+        assert!(link.is_symlink());
+    }
+
+    #[test]
     fn migration_overwrites_existing_backup_with_owner_only_permissions() {
         use std::fs;
         use std::os::unix::fs::PermissionsExt;
@@ -659,7 +686,7 @@ mod tests {
         let path = Utf8PathBuf::try_from(directory.path().join("accounts.json")).unwrap();
         fs::write(&path, "{}").unwrap();
         let repository = AccountRepository::try_new(&path).unwrap();
-        let backup_path = repository.backup_path(SourceVersion::V1);
+        let backup_path = backup_path(&path, SourceVersion::V1);
         fs::write(&backup_path, "stale").unwrap();
         fs::set_permissions(&backup_path, fs::Permissions::from_mode(0o644)).unwrap();
 
