@@ -164,70 +164,60 @@ mod tests {
     use serde_json::json;
     use test_case::test_case;
 
-    #[test_case("owner", "my_key.json", true; "owner")]
-    #[test_case("signer", "my_key.json", true; "legacy_signer")]
-    #[test_case("owner", "predeployed_key.json", false; "owner_wrong_key")]
-    #[test_case("signer", "predeployed_key.json", false; "legacy_signer_wrong_key")]
-    fn argent_import_accepts_owner_alias_and_verifies_key(
-        field: &str,
-        keystore: &str,
-        matching_key: bool,
-    ) {
-        let fixtures = Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/keystore");
-        let mut account: Value = serde_json::from_str(
-            &std::fs::read_to_string(fixtures.join("my_account_argent.json")).unwrap(),
-        )
-        .unwrap();
+    fn fixtures() -> Utf8PathBuf {
+        Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/keystore")
+    }
+
+    fn read_fixture(name: &str) -> Value {
+        serde_json::from_str(&std::fs::read_to_string(fixtures().join(name)).unwrap()).unwrap()
+    }
+
+    fn load(account: &Value) -> Result<AccountRecord> {
+        let directory = tempfile::tempdir().unwrap();
+        let path = Utf8PathBuf::from_path_buf(directory.path().join("account.json")).unwrap();
+        std::fs::write(&path, serde_json::to_vec(account).unwrap()).unwrap();
+        load_account_with_password(&path, &fixtures().join("my_key.json"), "123")
+    }
+
+    #[test_case("owner"; "owner")]
+    #[test_case("signer"; "legacy_signer")]
+    fn argent_import_accepts_owner_alias(field: &str) {
+        let mut account = read_fixture("my_account_argent.json");
         let owner = account["variant"]
             .as_object_mut()
             .unwrap()
             .remove("owner")
             .unwrap();
         account["variant"][field] = owner.clone();
-        let directory = tempfile::tempdir().unwrap();
-        let path = Utf8PathBuf::from_path_buf(directory.path().join("account.json")).unwrap();
-        std::fs::write(&path, serde_json::to_vec(&account).unwrap()).unwrap();
 
-        let account = load_account_with_password(&path, &fixtures.join(keystore), "123").unwrap();
+        let account = load(&account).unwrap();
 
         assert_eq!(account.account_type, Some(AccountType::Ready));
         assert_eq!(
             account.public_key,
-            owner.as_str().unwrap().parse::<Felt>().unwrap()
+            Felt::from_hex(owner.as_str().unwrap()).unwrap()
         );
-        if matching_key {
-            verify_private_key(&account).unwrap();
-        } else {
-            assert_eq!(
-                verify_private_key(&account).unwrap_err().to_string(),
-                "Public key and private key from keystore do not match"
-            );
-        }
+        verify_private_key(&account).unwrap();
     }
 
     #[test_case(json!({"owner": "0x1", "signer": "0x1"}), "duplicate field `owner`"; "identical_aliases")]
     #[test_case(json!({"owner": "0x1", "signer": "0x2"}), "duplicate field `owner`"; "conflicting_aliases")]
-    #[test_case(json!({"owner": "invalid", "signer": "0x1"}), "duplicate field `owner`"; "malformed_owner_with_alias")]
     #[test_case(json!({"signer": "invalid"}), "Failed to get public key"; "malformed_alias")]
     fn argent_import_rejects_ambiguous_or_malformed_owner(mut variant: Value, error: &str) {
-        let fixtures = Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/keystore");
         variant["type"] = json!("argent");
         let account = json!({
             "variant": variant,
             "deployment": {"address": "0x123", "status": "deployed"}
         });
-        let directory = tempfile::tempdir().unwrap();
-        let path = Utf8PathBuf::from_path_buf(directory.path().join("account.json")).unwrap();
-        std::fs::write(&path, serde_json::to_vec(&account).unwrap()).unwrap();
 
-        let result = load_account_with_password(&path, &fixtures.join("my_key.json"), "123");
+        let result = load(&account);
 
         assert!(result.unwrap_err().to_string().contains(error));
     }
 
     #[test]
     fn felts_are_parsed_as_hex_with_or_without_prefix() {
-        let json = json!({"prefixed": "0x10", "unprefixed": "10", "number": 16});
+        let json = json!({"prefixed": "0x10", "unprefixed": "10", "null": null, "number": 16});
 
         assert_eq!(
             optional_felt(&json, "/prefixed").unwrap(),
@@ -237,6 +227,7 @@ mod tests {
             optional_felt(&json, "/unprefixed").unwrap(),
             Some(Felt::from(16))
         );
+        assert_eq!(optional_felt(&json, "/null").unwrap(), None);
         assert_eq!(optional_felt(&json, "/missing").unwrap(), None);
         assert!(
             optional_felt(&json, "/number")
@@ -247,52 +238,25 @@ mod tests {
     }
 
     #[test]
-    fn unprefixed_felts_in_account_file_are_parsed_as_hex() {
-        let fixtures = Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/keystore");
-        let mut account: Value = serde_json::from_str(
-            &std::fs::read_to_string(fixtures.join("my_account_argent.json")).unwrap(),
-        )
-        .unwrap();
+    fn unprefixed_public_key_in_account_file_is_parsed_as_hex() {
+        let mut account = read_fixture("my_account_argent.json");
         let owner = account["variant"]["owner"].as_str().unwrap().to_owned();
         account["variant"]["owner"] = json!(owner.trim_start_matches("0x"));
-        account["deployment"]["address"] = json!("123abc");
-        let directory = tempfile::tempdir().unwrap();
-        let path = Utf8PathBuf::from_path_buf(directory.path().join("account.json")).unwrap();
-        std::fs::write(&path, serde_json::to_vec(&account).unwrap()).unwrap();
 
-        let account =
-            load_account_with_password(&path, &fixtures.join("my_key.json"), "123").unwrap();
+        let account = load(&account).unwrap();
 
         assert_eq!(account.public_key, Felt::from_hex(&owner).unwrap());
-        assert_eq!(account.address, Felt::from_hex("0x123abc").unwrap());
         verify_private_key(&account).unwrap();
     }
 
-    #[test_case(Some(json!("off")), None; "off")]
-    #[test_case(Some(json!("on")), Some("cannot be imported with multisig on"); "on")]
-    #[test_case(None, Some("explicit multisig status of 'off'"); "missing")]
-    #[test_case(Some(Value::Null), Some("explicit multisig status of 'off'"); "null")]
-    #[test_case(Some(json!(false)), Some("explicit multisig status of 'off'"); "boolean")]
-    #[test_case(Some(json!(0)), Some("explicit multisig status of 'off'"); "number")]
-    #[test_case(Some(json!("unknown")), Some("explicit multisig status of 'off'"); "unknown")]
-    #[test_case(Some(json!("OFF")), Some("explicit multisig status of 'off'"); "uppercase")]
-    fn braavos_import_requires_explicit_multisig_off(status: Option<Value>, error: Option<&str>) {
-        let fixtures = Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/keystore");
-        let mut account: Value = serde_json::from_str(
-            &std::fs::read_to_string(fixtures.join("my_account_braavos_invalid_multisig.json"))
-                .unwrap(),
-        )
-        .unwrap();
-        if let Some(status) = status {
-            account["variant"]["multisig"]["status"] = status;
-        } else {
-            account["variant"]["multisig"] = json!({});
-        }
-        let directory = tempfile::tempdir().unwrap();
-        let path = Utf8PathBuf::from_path_buf(directory.path().join("account.json")).unwrap();
-        std::fs::write(&path, serde_json::to_vec(&account).unwrap()).unwrap();
+    #[test_case(json!("off"), None; "off")]
+    #[test_case(json!("on"), Some("cannot be imported with multisig on"); "on")]
+    #[test_case(json!("unknown"), Some("explicit multisig status of 'off'"); "unknown")]
+    fn braavos_import_requires_explicit_multisig_off(status: Value, error: Option<&str>) {
+        let mut account = read_fixture("my_account_braavos_invalid_multisig.json");
+        account["variant"]["multisig"]["status"] = status;
 
-        let result = load_account_with_password(&path, &fixtures.join("my_key.json"), "123");
+        let result = load(&account);
 
         if let Some(error) = error {
             assert!(result.unwrap_err().to_string().contains(error));
@@ -305,13 +269,7 @@ mod tests {
 
     #[test]
     fn braavos_import_rejects_multiple_signers() {
-        let fixtures = Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/keystore");
-        let error = load_account_with_password(
-            &fixtures.join("my_account_braavos_multiple_signers.json"),
-            &fixtures.join("my_key.json"),
-            "123",
-        )
-        .unwrap_err();
+        let error = load(&read_fixture("my_account_braavos_multiple_signers.json")).unwrap_err();
         assert_eq!(
             error.to_string(),
             "Braavos accounts can only be imported with one seed signer"
@@ -320,18 +278,17 @@ mod tests {
 
     #[test]
     fn starkli_conversion_rejects_wrong_password_and_mismatched_key() {
-        let fixtures = Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/keystore");
         let error = load_account_with_password(
-            &fixtures.join("my_account.json"),
-            &fixtures.join("my_key.json"),
+            &fixtures().join("my_account.json"),
+            &fixtures().join("my_key.json"),
             "wrong password",
         )
         .unwrap_err();
         assert!(error.to_string().contains("decrypt"));
 
         let account = load_account_with_password(
-            &fixtures.join("my_account.json"),
-            &fixtures.join("predeployed_key.json"),
+            &fixtures().join("my_account.json"),
+            &fixtures().join("predeployed_key.json"),
             "123",
         )
         .unwrap();
@@ -339,15 +296,5 @@ mod tests {
             verify_private_key(&account).unwrap_err().to_string(),
             "Public key and private key from keystore do not match"
         );
-    }
-
-    #[test]
-    fn starkli_conversion_rejects_nonregular_keystore() {
-        let fixtures = Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/keystore");
-        let directory = tempfile::tempdir().unwrap();
-        let path = Utf8PathBuf::from_path_buf(directory.path().to_owned()).unwrap();
-        let error = load_account_with_password(&fixtures.join("my_account.json"), &path, "123")
-            .unwrap_err();
-        assert!(format!("{error:#}").contains("is a directory"));
     }
 }

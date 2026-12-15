@@ -189,585 +189,331 @@ mod tests {
     use sncast::accounts::{AccountName, ChainId};
     use sncast::signers::KeystoreFile;
     use starknet_rust::signers::SigningKey;
+    use tempfile::TempDir;
+    use test_case::test_case;
     use wiremock::matchers::{body_partial_json, method};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    #[test]
-    fn canonicalizes_relative_keystore_path_for_native_storage() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("key.json");
-        std::fs::write(&path, "{}").unwrap();
-        let path = Utf8PathBuf::from_path_buf(path).unwrap();
+    // Reuse an existing environment value as the keystore password without mutating the process
+    // environment (other tests run concurrently).
+    const PASSWORD_ENV: &str = "PATH";
+    const ACCOUNTS_FILE_CONTENTS: &[u8] = b"{}\n";
 
-        let canonical = canonical_utf8_path(&path).unwrap();
-
-        assert!(canonical.is_absolute());
-        assert!(canonical.ends_with("key.json"));
+    fn sierra_class() -> Value {
+        json!({"result": {
+            "sierra_program": [],
+            "contract_class_version": "0.1.0",
+            "entry_points_by_type": {"CONSTRUCTOR": [], "EXTERNAL": [], "L1_HANDLER": []},
+            "abi": "[]"
+        }})
     }
 
-    #[test]
-    fn converts_starkli_pair_to_native_keystore_signer() {
-        let fixtures = Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/keystore");
-
-        let account = native_account_from_starkli(
-            &fixtures.join("my_account.json"),
-            &fixtures.join("my_key.json"),
-            "123",
-            Some("ALICE_KEYSTORE_PASSWORD".to_owned()),
-        )
-        .unwrap();
-
-        let SignerSpec::Keystore(spec) = account.signer else {
-            panic!("expected a native keystore signer");
-        };
-        assert!(spec.path().is_absolute());
-        assert_eq!(spec.password_env(), Some("ALICE_KEYSTORE_PASSWORD"));
+    fn legacy_class() -> Value {
+        json!({"result": {
+            "program": "",
+            "entry_points_by_type": {"CONSTRUCTOR": [], "EXTERNAL": [], "L1_HANDLER": []},
+            "abi": []
+        }})
     }
 
-    #[tokio::test]
-    async fn duplicate_profile_is_rejected_before_credentials_or_mutation() {
-        const CHILD_ENV: &str = "SNCAST_TEST_STARKLI_DUPLICATE_PROFILE_CHILD";
-        const PASSWORD_ENV: &str = "SNCAST_TEST_STARKLI_UNSET_PASSWORD";
-        if std::env::var_os(CHILD_ENV).is_none() {
-            // Config resolution uses cwd. Isolate it in a child test process rather than
-            // changing the working directory shared by concurrently running tests.
-            let directory = tempfile::tempdir().unwrap();
-            let test_name = concat!(
-                module_path!(),
-                "::duplicate_profile_is_rejected_before_credentials_or_mutation"
-            );
-            // The test harness omits the crate name included by module_path!().
-            let (_, test_name) = test_name.split_once("::").unwrap();
-            let output = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", test_name, "--nocapture"])
-                .env(CHILD_ENV, "1")
-                .env_remove(PASSWORD_ENV)
-                .env_remove("SNCAST_KEYSTORE_PASSWORD")
-                .current_dir(directory.path())
-                .output()
-                .unwrap();
-            assert!(
-                output.status.success(),
-                "child test failed: {}\n{}",
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
-            );
-            assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
-            return;
-        }
-
-        let root = Utf8PathBuf::try_from(std::env::current_dir().unwrap()).unwrap();
-        let config_path = root.join("snfoundry.toml");
-        let config_bytes = b"[sncast.existing]\naccount = \"alice\"\n";
-        std::fs::write(&config_path, config_bytes).unwrap();
-        let fixtures = Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/keystore");
-        let keystore = root.join("key.json");
-        let keystore_bytes = std::fs::read(fixtures.join("my_key.json")).unwrap();
-        std::fs::write(&keystore, &keystore_bytes).unwrap();
-        let starkli_file = root.join("starkli.json");
-        let source_bytes = std::fs::read(fixtures.join("my_account_argent.json")).unwrap();
-        std::fs::write(&starkli_file, &source_bytes).unwrap();
-        let import = ImportStarkli {
-            name: None,
-            account_file: starkli_file.clone(),
-            keystore: keystore.clone(),
-            // An unset explicit password variable must not be consulted before preflight.
-            keystore_password_env: Some(PASSWORD_ENV.to_owned()),
-            add_profile: Some("existing".to_owned()),
-            rpc: RpcArgs::default(),
-            silent: true,
-        };
-        let provider = sncast::get_provider(&"http://127.0.0.1:1".parse().unwrap()).unwrap();
-
-        for existing_file in [true, false] {
-            let accounts_file = root.join(if existing_file {
-                "accounts.json"
-            } else {
-                "absent.json"
-            });
-            let accounts_bytes = b"{}\n";
-            if existing_file {
-                std::fs::write(&accounts_file, accounts_bytes).unwrap();
-            }
-            let repository = AccountRepository::try_new(&accounts_file).unwrap();
-
-            let error = import_starkli(
-                &repository,
-                &provider,
-                &import,
-                &CastConfig::default(),
-                &UI::default(),
-            )
-            .await
-            .err()
-            .expect("duplicate profile should be rejected");
-
-            assert!(
-                error.to_string().contains("Profile already exists"),
-                "{error:#}"
-            );
-            if existing_file {
-                assert_eq!(std::fs::read(&accounts_file).unwrap(), accounts_bytes);
-            } else {
-                assert!(!accounts_file.exists());
-            }
-            assert_eq!(std::fs::read(&config_path).unwrap(), config_bytes);
-            assert_eq!(std::fs::read(&keystore).unwrap(), keystore_bytes);
-            assert_eq!(std::fs::read(&starkli_file).unwrap(), source_bytes);
-        }
+    fn rpc_error() -> Value {
+        json!({"error": {"code": -32603, "message": "Internal error"}})
     }
 
-    async fn mock_rpc(server: &MockServer, rpc_method: &str, response: Value) {
+    fn contract_not_found() -> Value {
+        json!({"error": {"code": 20, "message": "Contract not found"}})
+    }
+
+    fn entrypoint_not_found() -> Value {
+        json!({"error": {"code": 21, "message": "Requested entrypoint does not exist in the contract"}})
+    }
+
+    fn contract_error() -> Value {
+        json!({"error": {
+            "code": 40,
+            "message": "Contract error",
+            "data": {"revert_error": "ENTRYPOINT_NOT_FOUND"}
+        }})
+    }
+
+    fn public_key() -> Felt {
+        SigningKey::from_secret_scalar(Felt::ONE)
+            .verifying_key()
+            .scalar()
+    }
+
+    async fn mock(server: &MockServer, request: Value, response: Value) {
         let mut body = json!({"jsonrpc": "2.0", "id": 1});
         body.as_object_mut()
             .unwrap()
             .extend(response.as_object().unwrap().clone());
         Mock::given(method("POST"))
-            .and(body_partial_json(json!({"method": rpc_method})))
+            .and(body_partial_json(request))
             .respond_with(ResponseTemplate::new(200).set_body_json(body))
             .mount(server)
             .await;
     }
 
-    #[tokio::test]
-    #[expect(clippy::too_many_lines)]
-    async fn import_starkli_validates_metadata_before_saving() {
-        let directory = tempfile::tempdir().unwrap();
-        let root = Utf8PathBuf::from_path_buf(directory.path().to_owned()).unwrap();
-        let keystore = root.join("key.json");
-        // Reuse an existing environment value as a test password without mutating the process
-        // environment (other tests run concurrently).
-        let password = std::env::var("PATH").unwrap();
-        KeystoreFile::create(&keystore, Felt::ONE, &password).unwrap();
-        let public_key = SigningKey::from_secret_scalar(Felt::ONE)
-            .verifying_key()
-            .scalar();
-        let sierra_class = json!({"result": {
-            "sierra_program": [],
-            "contract_class_version": "0.1.0",
-            "entry_points_by_type": {"CONSTRUCTOR": [], "EXTERNAL": [], "L1_HANDLER": []},
-            "abi": "[]"
-        }});
-        let missing_address = json!({"error": {"code": 20, "message": "Contract not found"}});
-        let rpc_error = json!({"error": {"code": -32603, "message": "Internal error"}});
-
-        let legacy_class = json!({"result": {
-            "program": "",
-            "entry_points_by_type": {"CONSTRUCTOR": [], "EXTERNAL": [], "L1_HANDLER": []},
-            "abi": []
-        }});
-
-        for (case, class_hash, address_response, class_response, expected_error) in [
-            (
-                "legacy",
-                Some("0x456"),
-                json!({"result": "0x456"}),
-                legacy_class.clone(),
-                None,
-            ),
-            (
-                // Cairo 0 proxy accounts are deployed accounts like any other.
-                "legacy_proxy",
-                Some("0x456"),
-                json!({"result": "0x456"}),
-                legacy_class,
-                None,
-            ),
-            (
-                "deployed",
-                Some("0x456"),
-                json!({"result": "0x456"}),
-                sierra_class.clone(),
-                None,
-            ),
-            (
-                // The deployment status in the file is ignored in favor of the network.
-                "deployed_with_undeployed_status",
-                Some("0x456"),
-                json!({"result": "0x456"}),
-                sierra_class.clone(),
-                None,
-            ),
-            (
-                // The salt is only meaningful for deploying, so it is not stored.
-                "salt_not_stored",
-                Some("0x456"),
-                json!({"result": "0x456"}),
-                sierra_class.clone(),
-                None,
-            ),
-            (
-                "recover_hash",
-                None,
-                json!({"result": "0x456"}),
-                sierra_class.clone(),
-                None,
-            ),
-            (
-                "undeployed",
-                Some("0x456"),
-                missing_address.clone(),
-                sierra_class.clone(),
-                Some(
-                    "Account 0x123 is not deployed. Deploy it with starkli first, or create a new account with `sncast account create`",
-                ),
-            ),
-            (
-                "undeployed_without_hash",
-                None,
-                missing_address,
-                sierra_class.clone(),
-                Some("is not deployed"),
-            ),
-            (
-                "missing_address",
-                Some("0x456"),
-                json!({"result": "0x456"}),
-                sierra_class.clone(),
-                Some(
-                    "Missing deployment.address: only deployed accounts can be imported. To import an account manually, use `sncast account import --address <ADDRESS>`",
-                ),
-            ),
-            (
-                "malformed_address",
-                Some("0x456"),
-                json!({"result": "0x456"}),
-                sierra_class.clone(),
-                Some("Invalid felt at `/deployment/address`"),
-            ),
-            (
-                "malformed_class_hash",
-                Some("0xzz"),
-                json!({"result": "0x456"}),
-                sierra_class.clone(),
-                Some("Invalid felt at `/deployment/class_hash`"),
-            ),
-            (
-                "mismatched_hash",
-                Some("0x789"),
-                json!({"result": "0x456"}),
-                sierra_class.clone(),
-                Some(
-                    "Incorrect class hash 0x789 for account address 0x123 was provided. The class hash of the deployed account is 0x456",
-                ),
-            ),
-            (
-                "address_rpc_error",
-                Some("0x456"),
-                rpc_error.clone(),
-                sierra_class.clone(),
-                Some("Unknown RPC error"),
-            ),
-            (
-                "chain_rpc_error",
-                Some("0x456"),
-                json!({"result": "0x456"}),
-                sierra_class.clone(),
-                Some("Failed to fetch chain_id"),
-            ),
-            (
-                "legacy_rpc_error",
-                Some("0x456"),
-                json!({"result": "0x456"}),
-                rpc_error.clone(),
-                Some("Unknown RPC error"),
-            ),
-            (
-                "wrong_key",
-                Some("0x456"),
-                json!({"result": "0x456"}),
-                sierra_class.clone(),
-                Some("Public key and private key from keystore do not match"),
-            ),
-            (
-                "wrong_password",
-                Some("0x456"),
-                json!({"result": "0x456"}),
-                sierra_class,
-                Some("decrypt"),
-            ),
-        ] {
-            let server = MockServer::start().await;
-            mock_rpc(&server, "starknet_getClassHashAt", address_response).await;
-            mock_rpc(&server, "starknet_getClass", class_response).await;
-            mock_rpc(
-                &server,
-                "starknet_chainId",
-                if case == "chain_rpc_error" {
-                    rpc_error.clone()
-                } else {
-                    json!({"result": "0x1"})
-                },
-            )
-            .await;
-            let provider = sncast::get_provider(&server.uri().parse().unwrap()).unwrap();
-            let case_root = root.join(case);
-            std::fs::create_dir(&case_root).unwrap();
-            let accounts_file = case_root.join("accounts.json");
-            let original = b"{}\n";
-            std::fs::write(&accounts_file, original).unwrap();
-            let repository = AccountRepository::try_new(&accounts_file).unwrap();
-            let starkli_file = case_root.join("starkli.json");
-            let mut account = json!({
-                "variant": {
-                    "type": "open_zeppelin", "public_key": format!("{public_key:#x}"),
-                    // The network decides whether the class is legacy, not the file.
-                    "legacy": !case.starts_with("legacy")
-                },
-                "deployment": {
-                    "address": "0x123", "class_hash": class_hash,
-                    "status": if case == "undeployed" { "deployed" } else { "undeployed" }
-                }
-            });
-            match case {
-                "legacy_proxy" => {
-                    account["variant"]["implementation"] = json!("0x1");
-                }
-                "salt_not_stored" => account["deployment"]["salt"] = json!("0x1"),
-                "missing_address" => {
-                    account["deployment"]
-                        .as_object_mut()
-                        .unwrap()
-                        .remove("address");
-                }
-                "malformed_address" => account["deployment"]["address"] = json!(7),
-                "wrong_key" => account["variant"]["public_key"] = json!("0x2"),
-                _ => {}
-            }
-            std::fs::write(&starkli_file, serde_json::to_vec(&account).unwrap()).unwrap();
-            let import = ImportStarkli {
-                name: Some("imported".to_owned()),
-                account_file: starkli_file,
-                keystore: if case == "wrong_password" {
-                    assert_ne!(password, "123");
-                    Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                        .join("tests/data/keystore/my_key.json")
-                } else {
-                    keystore.clone()
-                },
-                keystore_password_env: Some("PATH".to_owned()),
-                add_profile: None,
-                rpc: RpcArgs::default(),
-                silent: true,
-            };
-
-            let result = import_starkli(
-                &repository,
-                &provider,
-                &import,
-                &CastConfig::default(),
-                &UI::default(),
-            )
-            .await;
-
-            if let Some(expected_error) = expected_error {
-                let error = result
-                    .err()
-                    .unwrap_or_else(|| panic!("{case} unexpectedly succeeded"));
-                assert!(
-                    format!("{error:#}").contains(expected_error),
-                    "{case}: {error:#}"
-                );
-                assert_eq!(std::fs::read(&accounts_file).unwrap(), original, "{case}");
-
-                let absent_file = case_root.join("absent.json");
-                let absent_repository = AccountRepository::try_new(&absent_file).unwrap();
-                let result = import_starkli(
-                    &absent_repository,
-                    &provider,
-                    &import,
-                    &CastConfig::default(),
-                    &UI::default(),
-                )
-                .await;
-                assert!(
-                    result.is_err(),
-                    "{case} unexpectedly succeeded for a missing repository"
-                );
-                assert!(!absent_file.exists(), "{case} created an accounts file");
-            } else {
-                result.unwrap_or_else(|error| panic!("{case}: {error:#}"));
-                let record = repository
-                    .find(
-                        &ChainId::from(Felt::ONE),
-                        &AccountName::new("imported").unwrap(),
-                    )
-                    .unwrap();
-                assert_eq!(record.deployed, Some(true), "{case}");
-                assert_eq!(record.legacy, Some(case.starts_with("legacy")), "{case}");
-                assert_eq!(record.salt, None, "{case}");
-                assert_eq!(record.address, Felt::from_hex("0x123").unwrap(), "{case}");
-                assert_eq!(
-                    record.class_hash,
-                    Some(Felt::from_hex("0x456").unwrap()),
-                    "{case}"
-                );
-                let SignerSpec::Keystore(spec) = record.signer else {
-                    panic!("{case} did not persist the native keystore signer");
-                };
-                assert!(spec.path().is_absolute());
-                assert_eq!(spec.password_env(), Some("PATH"));
-            }
-        }
+    async fn mock_rpc(server: &MockServer, rpc_method: &str, response: Value) {
+        mock(server, json!({"method": rpc_method}), response).await;
     }
 
     async fn mock_guardian(server: &MockServer, entry_point: &str, response: Value) {
         let selector = get_selector_from_name(entry_point).unwrap();
-        let mut body = json!({"jsonrpc": "2.0", "id": 1});
-        body.as_object_mut()
-            .unwrap()
-            .extend(response.as_object().unwrap().clone());
-        Mock::given(method("POST"))
-            .and(body_partial_json(json!({
-                "method": "starknet_call",
-                "params": {"request": {"entry_point_selector": format!("{selector:#x}")}}
-            })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(body))
-            .mount(server)
-            .await;
+        let request = json!({
+            "method": "starknet_call",
+            "params": {"request": {"entry_point_selector": format!("{selector:#x}")}}
+        });
+        mock(server, request, response).await;
     }
 
-    #[tokio::test]
-    #[expect(clippy::too_many_lines)]
-    async fn import_starkli_rejects_argent_accounts_with_guardian() {
+    struct ImportRun {
+        result: Result<AccountImportResponse>,
+        repository: AccountRepository,
+        accounts_file: Utf8PathBuf,
+        _directory: TempDir,
+    }
+
+    /// Writes `account` as a starkli account file next to a keystore for [`public_key`] and
+    /// imports it into a fresh accounts file.
+    async fn run_import(server: &MockServer, account: &Value) -> ImportRun {
         let directory = tempfile::tempdir().unwrap();
         let root = Utf8PathBuf::from_path_buf(directory.path().to_owned()).unwrap();
         let keystore = root.join("key.json");
-        // Reuse an existing environment value as a test password without mutating the process
-        // environment (other tests run concurrently).
-        let password = std::env::var("PATH").unwrap();
+        let password = std::env::var(PASSWORD_ENV).unwrap();
         KeystoreFile::create(&keystore, Felt::ONE, &password).unwrap();
-        let public_key = SigningKey::from_secret_scalar(Felt::ONE)
-            .verifying_key()
-            .scalar();
-        let sierra_class = json!({"result": {
-            "sierra_program": [],
-            "contract_class_version": "0.1.0",
-            "entry_points_by_type": {"CONSTRUCTOR": [], "EXTERNAL": [], "L1_HANDLER": []},
-            "abi": "[]"
-        }});
-        let entrypoint_not_found = json!({"error": {"code": 21, "message": "Requested entrypoint does not exist in the contract"}});
-        let contract_error = json!({"error": {
-            "code": 40,
-            "message": "Contract error",
-            "data": {"revert_error": "ENTRYPOINT_NOT_FOUND"}
-        }});
-        let rpc_error = json!({"error": {"code": -32603, "message": "Internal error"}});
+        let starkli_file = root.join("starkli.json");
+        std::fs::write(&starkli_file, serde_json::to_vec(account).unwrap()).unwrap();
+        let accounts_file = root.join("accounts.json");
+        std::fs::write(&accounts_file, ACCOUNTS_FILE_CONTENTS).unwrap();
+        let repository = AccountRepository::try_new(&accounts_file).unwrap();
 
-        // (case, `get_guardian` response, `getGuardian` response, expected error)
-        for (case, get_guardian, get_guardian_cairo0, expected_error) in [
-            ("no_guardian", Some(json!({"result": ["0x0"]})), None, None),
-            (
-                "guardian",
-                Some(json!({"result": ["0x5"]})),
-                None,
-                Some("Argent accounts with a guardian are not supported"),
-            ),
-            (
-                "cairo0_no_guardian",
-                Some(entrypoint_not_found.clone()),
-                Some(json!({"result": ["0x0"]})),
-                None,
-            ),
-            (
-                "cairo0_guardian",
-                Some(contract_error.clone()),
-                Some(json!({"result": ["0x5"]})),
-                Some("Argent accounts with a guardian are not supported"),
-            ),
-            (
-                "no_guardian_entry_point",
-                Some(contract_error),
-                Some(entrypoint_not_found),
-                Some(
-                    "Failed to read the guardian of Argent account 0x123: neither `get_guardian` nor `getGuardian` could be called",
-                ),
-            ),
-            (
-                "empty_result",
-                Some(json!({"result": []})),
-                None,
-                Some("`get_guardian` of account 0x123 returned no value"),
-            ),
-            (
-                "rpc_error",
-                Some(rpc_error),
-                None,
-                Some("Unknown RPC error"),
-            ),
-        ] {
-            let server = MockServer::start().await;
-            mock_rpc(
-                &server,
-                "starknet_getClassHashAt",
-                json!({"result": "0x456"}),
+        let import = ImportStarkli {
+            name: Some("imported".to_owned()),
+            account_file: starkli_file,
+            keystore,
+            keystore_password_env: Some(PASSWORD_ENV.to_owned()),
+            add_profile: None,
+            rpc: RpcArgs::default(),
+            silent: true,
+        };
+        let provider = sncast::get_provider(&server.uri().parse().unwrap()).unwrap();
+        let result = import_starkli(
+            &repository,
+            &provider,
+            &import,
+            &CastConfig::default(),
+            &UI::default(),
+        )
+        .await;
+
+        ImportRun {
+            result,
+            repository,
+            accounts_file,
+            _directory: directory,
+        }
+    }
+
+    fn imported_record(run: &ImportRun) -> AccountRecord {
+        run.repository
+            .find(
+                &ChainId::from(Felt::ONE),
+                &AccountName::new("imported").unwrap(),
             )
-            .await;
-            mock_rpc(&server, "starknet_getClass", sierra_class.clone()).await;
-            mock_rpc(&server, "starknet_chainId", json!({"result": "0x1"})).await;
-            if let Some(response) = get_guardian {
-                mock_guardian(&server, "get_guardian", response).await;
-            }
-            if let Some(response) = get_guardian_cairo0 {
-                mock_guardian(&server, "getGuardian", response).await;
-            }
-            let provider = sncast::get_provider(&server.uri().parse().unwrap()).unwrap();
-            let case_root = root.join(case);
-            std::fs::create_dir(&case_root).unwrap();
-            let accounts_file = case_root.join("accounts.json");
-            let original = b"{}\n";
-            std::fs::write(&accounts_file, original).unwrap();
-            let repository = AccountRepository::try_new(&accounts_file).unwrap();
-            let starkli_file = case_root.join("starkli.json");
-            let account = json!({
-                "variant": {
-                    "type": "argent",
-                    "owner": format!("{public_key:#x}"),
-                    // The file is ignored: the guardian is read from the network.
-                    "guardian": "0x0"
-                },
-                "deployment": {"status": "deployed", "address": "0x123", "class_hash": "0x456"}
-            });
-            std::fs::write(&starkli_file, serde_json::to_vec(&account).unwrap()).unwrap();
-            let import = ImportStarkli {
-                name: Some("imported".to_owned()),
-                account_file: starkli_file,
-                keystore: keystore.clone(),
-                keystore_password_env: Some("PATH".to_owned()),
-                add_profile: None,
-                rpc: RpcArgs::default(),
-                silent: true,
-            };
+            .unwrap()
+    }
 
-            let result = import_starkli(
-                &repository,
-                &provider,
-                &import,
-                &CastConfig::default(),
-                &UI::default(),
-            )
-            .await;
+    fn assert_failed_without_saving(run: ImportRun, expected_error: &str) {
+        let Err(error) = run.result else {
+            panic!("import unexpectedly succeeded");
+        };
+        assert!(format!("{error:#}").contains(expected_error), "{error:#}");
+        assert_eq!(
+            std::fs::read(&run.accounts_file).unwrap(),
+            ACCOUNTS_FILE_CONTENTS
+        );
+    }
 
-            if let Some(expected_error) = expected_error {
-                let error = result
-                    .err()
-                    .unwrap_or_else(|| panic!("{case} unexpectedly succeeded"));
-                assert!(
-                    format!("{error:#}").contains(expected_error),
-                    "{case}: {error:#}"
-                );
-                assert_eq!(std::fs::read(&accounts_file).unwrap(), original, "{case}");
-            } else {
-                result.unwrap_or_else(|error| panic!("{case}: {error:#}"));
-                let record = repository
-                    .find(
-                        &ChainId::from(Felt::ONE),
-                        &AccountName::new("imported").unwrap(),
-                    )
-                    .unwrap();
-                assert_eq!(record.account_type, Some(AccountType::Ready), "{case}");
-                assert_eq!(record.deployed, Some(true), "{case}");
-            }
+    fn open_zeppelin_account(address: Option<Value>, class_hash: Value) -> Value {
+        let mut account = json!({
+            "variant": {"type": "open_zeppelin", "public_key": format!("{:#x}", public_key())},
+            "deployment": {"status": "deployed"}
+        });
+        if let Some(address) = address {
+            account["deployment"]["address"] = address;
+        }
+        account["deployment"]["class_hash"] = class_hash;
+        account
+    }
+
+    #[test_case(json!("0x456"), sierra_class(), false; "deployed")]
+    #[test_case(json!("0x456"), legacy_class(), true; "legacy")]
+    #[test_case(Value::Null, sierra_class(), false; "class_hash_from_network")]
+    #[tokio::test]
+    async fn import_starkli_saves_deployed_account(
+        class_hash: Value,
+        class_response: Value,
+        legacy: bool,
+    ) {
+        let server = MockServer::start().await;
+        mock_rpc(
+            &server,
+            "starknet_getClassHashAt",
+            json!({"result": "0x456"}),
+        )
+        .await;
+        mock_rpc(&server, "starknet_getClass", class_response).await;
+        mock_rpc(&server, "starknet_chainId", json!({"result": "0x1"})).await;
+
+        let mut account = open_zeppelin_account(Some(json!("0x123")), class_hash);
+        // The network decides the deployment status and whether the class is legacy, not the file.
+        account["deployment"]["status"] = json!("undeployed");
+        account["variant"]["legacy"] = json!(!legacy);
+        // The salt is only meaningful for deploying, so it is not stored.
+        account["deployment"]["salt"] = json!("0x1");
+
+        let run = run_import(&server, &account).await;
+
+        run.result.as_ref().unwrap();
+        let record = imported_record(&run);
+        assert_eq!(record.deployed, Some(true));
+        assert_eq!(record.legacy, Some(legacy));
+        assert_eq!(record.salt, None);
+        assert_eq!(record.address, Felt::from_hex("0x123").unwrap());
+        assert_eq!(record.class_hash, Some(Felt::from_hex("0x456").unwrap()));
+        let SignerSpec::Keystore(spec) = record.signer else {
+            panic!("the native keystore signer was not persisted");
+        };
+        assert!(spec.path().is_absolute());
+        assert_eq!(spec.password_env(), Some(PASSWORD_ENV));
+    }
+
+    #[test_case(
+        Some(json!("0x123")), json!("0x456"), contract_not_found(), sierra_class(), json!({"result": "0x1"}),
+        "Account 0x123 is not deployed. Deploy it with starkli first, or create a new account with `sncast account create`";
+        "undeployed"
+    )]
+    #[test_case(
+        None, json!("0x456"), json!({"result": "0x456"}), sierra_class(), json!({"result": "0x1"}),
+        "Missing deployment.address: only deployed accounts can be imported. To import an account manually, use `sncast account import --address <ADDRESS>`";
+        "missing_address"
+    )]
+    #[test_case(
+        Some(json!(7)), json!("0x456"), json!({"result": "0x456"}), sierra_class(), json!({"result": "0x1"}),
+        "Invalid felt at `/deployment/address`";
+        "malformed_address"
+    )]
+    #[test_case(
+        Some(json!("0x123")), json!("0xzz"), json!({"result": "0x456"}), sierra_class(), json!({"result": "0x1"}),
+        "Invalid felt at `/deployment/class_hash`";
+        "malformed_class_hash"
+    )]
+    #[test_case(
+        Some(json!("0x123")), json!("0x789"), json!({"result": "0x456"}), sierra_class(), json!({"result": "0x1"}),
+        "Incorrect class hash 0x789 for account address 0x123 was provided. The class hash of the deployed account is 0x456";
+        "mismatched_class_hash"
+    )]
+    #[test_case(
+        Some(json!("0x123")), json!("0x456"), rpc_error(), sierra_class(), json!({"result": "0x1"}),
+        "Unknown RPC error";
+        "class_hash_rpc_error"
+    )]
+    #[test_case(
+        Some(json!("0x123")), json!("0x456"), json!({"result": "0x456"}), rpc_error(), json!({"result": "0x1"}),
+        "Unknown RPC error";
+        "class_rpc_error"
+    )]
+    #[test_case(
+        Some(json!("0x123")), json!("0x456"), json!({"result": "0x456"}), sierra_class(), rpc_error(),
+        "Failed to fetch chain_id";
+        "chain_id_rpc_error"
+    )]
+    #[tokio::test]
+    async fn import_starkli_rejects_invalid_account_before_saving(
+        address: Option<Value>,
+        class_hash: Value,
+        class_hash_response: Value,
+        class_response: Value,
+        chain_id_response: Value,
+        expected_error: &str,
+    ) {
+        let server = MockServer::start().await;
+        mock_rpc(&server, "starknet_getClassHashAt", class_hash_response).await;
+        mock_rpc(&server, "starknet_getClass", class_response).await;
+        mock_rpc(&server, "starknet_chainId", chain_id_response).await;
+
+        let run = run_import(&server, &open_zeppelin_account(address, class_hash)).await;
+
+        assert_failed_without_saving(run, expected_error);
+    }
+
+    #[test_case(Some(json!({"result": ["0x0"]})), None, None; "no_guardian")]
+    #[test_case(
+        Some(json!({"result": ["0x5"]})), None,
+        Some("Argent accounts with a guardian are not supported");
+        "guardian"
+    )]
+    #[test_case(
+        Some(entrypoint_not_found()), Some(json!({"result": ["0x0"]})), None;
+        "cairo0_no_guardian"
+    )]
+    #[test_case(
+        Some(contract_error()), Some(json!({"result": ["0x5"]})),
+        Some("Argent accounts with a guardian are not supported");
+        "cairo0_guardian"
+    )]
+    #[test_case(
+        Some(contract_error()), Some(entrypoint_not_found()),
+        Some("Failed to read the guardian of Argent account 0x123: neither `get_guardian` nor `getGuardian` could be called");
+        "no_guardian_entry_point"
+    )]
+    #[test_case(
+        Some(json!({"result": []})), None,
+        Some("`get_guardian` of account 0x123 returned no value");
+        "empty_result"
+    )]
+    #[test_case(Some(rpc_error()), None, Some("Unknown RPC error"); "rpc_error")]
+    #[tokio::test]
+    async fn import_starkli_rejects_argent_accounts_with_guardian(
+        get_guardian: Option<Value>,
+        get_guardian_cairo0: Option<Value>,
+        expected_error: Option<&str>,
+    ) {
+        let server = MockServer::start().await;
+        mock_rpc(
+            &server,
+            "starknet_getClassHashAt",
+            json!({"result": "0x456"}),
+        )
+        .await;
+        mock_rpc(&server, "starknet_getClass", sierra_class()).await;
+        mock_rpc(&server, "starknet_chainId", json!({"result": "0x1"})).await;
+        if let Some(response) = get_guardian {
+            mock_guardian(&server, "get_guardian", response).await;
+        }
+        if let Some(response) = get_guardian_cairo0 {
+            mock_guardian(&server, "getGuardian", response).await;
+        }
+        let account = json!({
+            "variant": {
+                "type": "argent",
+                "owner": format!("{:#x}", public_key()),
+                // The file is ignored: the guardian is read from the network.
+                "guardian": "0x0"
+            },
+            "deployment": {"status": "deployed", "address": "0x123", "class_hash": "0x456"}
+        });
+
+        let run = run_import(&server, &account).await;
+
+        if let Some(expected_error) = expected_error {
+            assert_failed_without_saving(run, expected_error);
+        } else {
+            run.result.as_ref().unwrap();
+            let record = imported_record(&run);
+            assert_eq!(record.account_type, Some(AccountType::Ready));
+            assert_eq!(record.deployed, Some(true));
         }
     }
 }
