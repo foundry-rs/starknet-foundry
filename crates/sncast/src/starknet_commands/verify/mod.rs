@@ -18,7 +18,7 @@ use sncast::helpers::scarb_utils::{
 };
 use sncast::response::errors::StarknetCommandError;
 use sncast::response::ui::UIExt;
-use sncast::response::verify::VerifyResponse;
+use sncast::response::verify::{UploadedFiles, VerifyResponse};
 use starknet_rust::providers::jsonrpc::{HttpTransport, JsonRpcClient};
 use std::fmt;
 use std::process::ExitCode;
@@ -175,12 +175,12 @@ fn display_files_and_confirm(
     confirm_verification: bool,
     ui: &UI,
 ) -> Result<()> {
-    // Display files that will be uploaded
-    // TODO(#3960) JSON output support
-    ui.print_notification("The following files will be uploaded to verifier:".to_string());
-    for file_path in files_to_display {
-        ui.print_notification(file_path);
+    if !confirm_verification && ui.output_format() == OutputFormat::Json {
+        bail!("--confirm-verification is required with --json")
     }
+
+    // Display files that will be uploaded
+    ui.print_notification(UploadedFiles(files_to_display));
 
     // Ask for confirmation after showing files
     if !confirm_verification {
@@ -265,8 +265,7 @@ pub async fn verify_contract(
 
             // Gather and format files for display
             let files = starkloupe.gather_files()?;
-            let files_to_display: Vec<String> =
-                files.iter().map(|(path, _)| format!("  {path}")).collect();
+            let files_to_display: Vec<String> = files.into_iter().map(|(path, _)| path).collect();
 
             // Display files and confirm
             display_files_and_confirm(
@@ -286,8 +285,7 @@ pub async fn verify_contract(
 
             // Gather and format files for display
             let (_, files) = voyager.gather_files(common.test_files)?;
-            let files_to_display: Vec<String> =
-                files.keys().map(|name| format!("  {name}")).collect();
+            let files_to_display: Vec<String> = files.into_keys().collect();
 
             // Display files and confirm
             display_files_and_confirm(
