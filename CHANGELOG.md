@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `sncast account delete --network-name` is deprecated in favor of `--chain-id`. Legacy aliases are normalized to chain IDs; custom identifiers must be valid Starknet chain IDs.
 - `sncast verify` and `sncast declare --verifier ...` now require `--confirm-verification` if `--json` is provided.
 - `sncast verify` and `sncast declare --verifier ...` now prints which files will be uploaded as a single notification in `--json` mode.
+- Updated format of block explorer links in json format and cosmetic changes in human readable format.
 
 #### Removed
 
