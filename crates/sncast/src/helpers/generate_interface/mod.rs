@@ -192,4 +192,32 @@ mod tests {
             "},
         );
     }
+
+    #[test]
+    #[ignore = "Known issue"]
+    fn const_generic() {
+        let abi_src = r#"[{"type":"impl","name":"ExamplesImpl","interface_name":"generate_interface::IExamples"},{"type":"struct","name":"generate_interface::Sample::<core::integer::u8, core::integer::u8, 2>","members":[{"name":"values","type":"[core::integer::u8; 2]"},{"name":"extra","type":"core::integer::u8"}]},{"type":"enum","name":"core::bool","variants":[{"name":"False","type":"()"},{"name":"True","type":"()"}]},{"type":"struct","name":"generate_interface::Sample::<core::integer::u8, core::bool, 3>","members":[{"name":"values","type":"[core::integer::u8; 3]"},{"name":"extra","type":"core::bool"}]},{"type":"interface","name":"generate_interface::IExamples","items":[{"type":"function","name":"same_types","inputs":[],"outputs":[{"type":"generate_interface::Sample::<core::integer::u8, core::integer::u8, 2>"}],"state_mutability":"view"},{"type":"function","name":"different_types","inputs":[],"outputs":[{"type":"generate_interface::Sample::<core::integer::u8, core::bool, 3>"}],"state_mutability":"view"}]},{"type":"event","name":"generate_interface::Examples::Event","kind":"enum","variants":[]}]"#;
+        let abi: Vec<AbiEntry> = serde_json::from_str(abi_src).unwrap();
+
+        let mut result = Vec::new();
+
+        render_interface(&mut result, &abi).unwrap();
+
+        assert_output(
+            &String::from_utf8(result).unwrap(),
+            indoc! {"
+            #[derive(Drop, Serde)]
+            pub struct Sample<T, U, const V: usize> {
+                pub values: [T; V],
+                pub extra: U,
+            }
+
+            #[starknet::interface]
+            pub trait IExamples<T> {
+                fn same_types(self: @T) -> Sample<u8, u8, 2>;
+                fn different_types(self: @T) -> Sample<u8, bool, 3>;
+            }
+            "},
+        );
+    }
 }
