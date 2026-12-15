@@ -303,10 +303,7 @@ $ sncast \
 
 An existing encrypted key can be attached during `account import` with the same two keystore options. All later commands select `alice` like any private-key or Ledger account; no global `--keystore` flag is needed.
 
-<<<<<<< HEAD
 The password is read from the signer's `password_env` if configured, otherwise from `SNCAST_KEYSTORE_PASSWORD`; a configured `password_env` never falls back to `SNCAST_KEYSTORE_PASSWORD`. If the variable is not set, an interactive terminal prompts for the password; otherwise the command fails. Password values are never written to the accounts file.
-=======
-Passwords are looked up from the signer's `password_env` first and then `SNCAST_KEYSTORE_PASSWORD`; an interactive terminal prompts only if neither is set. Password values are never written to the accounts file.
 
 #### Importing a Starkli Account
 
@@ -323,5 +320,4 @@ $ sncast \
     --keystore-password-env ALICE_KEYSTORE_PASSWORD
 ```
 
-The conversion preserves the starkli account metadata and references the existing encrypted keystore from a V2 signer. The native account is then used with `--account alice`.
->>>>>>> 6159f42a1 (Add `import-starkli` command)
+The conversion preserves the starkli account metadata and references the existing encrypted keystore from a V2 signer. The native account is then used with `--account alice`. Only deployed accounts can be imported; see [`import-starkli`](../appendix/sncast/account/import-starkli.md) for details.
