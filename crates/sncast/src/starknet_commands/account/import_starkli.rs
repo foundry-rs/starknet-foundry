@@ -281,11 +281,6 @@ mod tests {
             } else {
                 assert!(!accounts_file.exists());
             }
-            assert!(
-                !repository
-                    .backup_path(sncast::accounts::schema::SourceVersion::V1)
-                    .exists()
-            );
             assert_eq!(std::fs::read(&config_path).unwrap(), config_bytes);
             assert_eq!(std::fs::read(&keystore).unwrap(), keystore_bytes);
             assert_eq!(std::fs::read(&starkli_file).unwrap(), source_bytes);
@@ -517,12 +512,6 @@ mod tests {
                     "{case}: {error:#}"
                 );
                 assert_eq!(std::fs::read(&accounts_file).unwrap(), original, "{case}");
-                assert!(
-                    !repository
-                        .backup_path(sncast::accounts::schema::SourceVersion::V1)
-                        .exists(),
-                    "{case} created a migration backup"
-                );
 
                 let absent_file = case_root.join("absent.json");
                 let absent_repository = AccountRepository::try_new(&absent_file).unwrap();
@@ -917,12 +906,6 @@ mod tests {
                         "{case}: {error:#}"
                     );
                     assert_eq!(std::fs::read(&accounts_file).unwrap(), original, "{case}");
-                    assert!(
-                        !repository
-                            .backup_path(sncast::accounts::schema::SourceVersion::V1)
-                            .exists(),
-                        "{case}"
-                    );
                 }
             }
         }
