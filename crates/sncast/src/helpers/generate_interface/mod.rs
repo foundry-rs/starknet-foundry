@@ -158,4 +158,38 @@ mod tests {
             "},
         );
     }
+
+    #[test]
+    #[ignore = "Known issue"]
+    fn generic_aliasing() {
+        let abi_src = r#"[{"type":"impl","name":"TokenQueriesImpl","interface_name":"generate_interface::ITokenQueries"},{"type":"struct","name":"core::integer::u256","members":[{"name":"low","type":"core::integer::u128"},{"name":"high","type":"core::integer::u128"}]},{"type":"enum","name":"generate_interface::TokenQueryResult::<core::integer::u256>","variants":[{"name":"Value","type":"core::integer::u256"},{"name":"MissingToken","type":"()"}]},{"type":"struct","name":"generate_interface::TokenQueryResponse::<core::integer::u256, core::integer::u256>","members":[{"name":"token","type":"core::integer::u256"},{"name":"result","type":"generate_interface::TokenQueryResult::<core::integer::u256>"}]},{"type":"enum","name":"generate_interface::TokenQueryResult::<core::integer::u8>","variants":[{"name":"Value","type":"core::integer::u8"},{"name":"MissingToken","type":"()"}]},{"type":"struct","name":"generate_interface::TokenQueryResponse::<core::starknet::contract_address::ContractAddress, core::integer::u8>","members":[{"name":"token","type":"core::starknet::contract_address::ContractAddress"},{"name":"result","type":"generate_interface::TokenQueryResult::<core::integer::u8>"}]},{"type":"interface","name":"generate_interface::ITokenQueries","items":[{"type":"function","name":"query_balance","inputs":[],"outputs":[{"type":"generate_interface::TokenQueryResponse::<core::integer::u256, core::integer::u256>"}],"state_mutability":"view"},{"type":"function","name":"query_decimals","inputs":[],"outputs":[{"type":"generate_interface::TokenQueryResponse::<core::starknet::contract_address::ContractAddress, core::integer::u8>"}],"state_mutability":"view"}]},{"type":"event","name":"generate_interface::TokenQueries::Event","kind":"enum","variants":[]}]"#;
+        let abi: Vec<AbiEntry> = serde_json::from_str(abi_src).unwrap();
+
+        let mut result = Vec::new();
+
+        render_interface(&mut result, &abi).unwrap();
+
+        assert_output(
+            &String::from_utf8(result).unwrap(),
+            indoc! {"
+            #[derive(Drop, Serde)]
+            pub enum TokenQueryResult<T> {
+                Value: T,
+                MissingToken,
+            }
+
+            #[derive(Drop, Serde)]
+            pub struct TokenQueryResponse<T, U> {
+                pub token: T,
+                pub result: TokenQueryResult<U>,
+            }
+
+            #[starknet::interface]
+            pub trait ITokenQueries<T> {
+                fn query_balance(self: @T) -> TokenQueryResponse<u256, u256>;
+                fn query_decimals(self: @T) -> TokenQueryResponse<starknet::ContractAddress, u8>;
+            }
+            "},
+        );
+    }
 }
