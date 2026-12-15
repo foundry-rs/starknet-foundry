@@ -106,10 +106,8 @@ pub struct TestTarget<C> {
 pub struct TestCase<C> {
     pub test_details: TestDetails,
     pub name: String,
-    /// Name of the compiled test this test case comes from. Name filters and partitioning use it.
-    ///
-    /// Differs from `name` only for tests split per block (see [`per_block`]), so all blocks of
-    /// a test are selected together.
-    pub compiled_name: String,
+    /// Block the test forks at, set only for tests run once per block of
+    /// `#[fork(..., block_numbers: [...])]`. Such test cases share the same `name`.
+    pub block_number: Option<u64>,
     pub config: C,
 }

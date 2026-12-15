@@ -1,9 +1,11 @@
 use super::common::runner::{
     BASE_FILE_PATTERNS, Package, runner, setup_package_with_file_patterns, test_runner,
 };
+use assert_fs::TempDir;
 use assert_fs::fixture::{FileWriteStr, PathChild};
 use camino::Utf8PathBuf;
 use cheatnet::forking::cache::cache_file_path_from_fork_config;
+use forge_runner::build_trace_data::TRACE_DIR;
 use indoc::{formatdoc, indoc};
 use shared::cache::DEFAULT_CACHE_DIR;
 use shared::test_utils::node_url::testnet_node_url;
@@ -230,22 +232,8 @@ fn with_skip_fork_tests_env() {
 }
 
 #[test]
-fn block_numbers_filtering_selects_all_blocks() {
-    let temp =
-        setup_package_with_file_patterns(Package::Name("forking".to_string()), BASE_FILE_PATTERNS);
-    temp.child("tests/block_numbers.cairo")
-        .write_str(&formatdoc!(
-            r#"
-            #[test]
-            #[fork(url: "{}", block_numbers: [54060, 54061])]
-            fn per_block() {{
-                let block_number = starknet::get_block_info().unbox().block_number;
-                assert!(block_number == 54060 || block_number == 54061);
-            }}
-            "#,
-            testnet_node_url()
-        ))
-        .unwrap();
+fn block_numbers() {
+    let temp = setup_block_numbers_package();
 
     // Filters select all blocks of a test, by the name of the test in code.
     let output = test_runner(&temp)
@@ -266,27 +254,140 @@ fn block_numbers_filtering_selects_all_blocks() {
         Collected 2 test(s) from forking package
         Running 0 test(s) from src/
         Running 2 test(s) from tests/
-        [PASS] forking_integrationtest::block_numbers::per_block_block_54060 [..]
-        [PASS] forking_integrationtest::block_numbers::per_block_block_54061 [..]
-        Tests: 2 passed, 0 failed, 0 ignored, 6 filtered out
+        [PASS] forking_integrationtest::block_numbers::per_block (block: 54060, [..])
+        [PASS] forking_integrationtest::block_numbers::per_block (block: 54061, [..])
+        Tests: 2 passed, 0 failed, 0 ignored, 7 filtered out
         "},
     );
 
-    // Selecting a single block is not supported.
+    // Each block is reported separately under the name of the test.
     let output = test_runner(&temp)
-        .arg("per_block_block_54061")
+        .args([
+            "--exact",
+            "forking_integrationtest::block_numbers::per_block_fails",
+        ])
         .assert()
-        .code(0);
+        .code(1);
 
     assert_stdout_contains(
         output,
-        indoc! {r"
+        indoc! {r#"
         [..]Compiling[..]
         [..]Finished[..]
 
 
-        Collected 0 test(s) from forking package
-        Tests: 0 passed, 0 failed, 0 ignored, 7 filtered out
-        "},
+        Collected 2 test(s) from forking package
+        Running 0 test(s) from src/
+        Running 2 test(s) from tests/
+        [PASS] forking_integrationtest::block_numbers::per_block_fails (block: 54060, [..])
+        [FAIL] forking_integrationtest::block_numbers::per_block_fails (block: 54061)
+
+        Failure data:
+            "wrong block"
+
+        Tests: 1 passed, 1 failed, 0 ignored, 7 filtered out
+
+        Failures:
+            forking_integrationtest::block_numbers::per_block_fails (block: 54061)
+        "#},
+    );
+}
+
+#[test]
+#[cfg_attr(feature = "cairo-native", ignore = "Native doesn't support trace yet")]
+fn block_numbers_save_trace_data() {
+    let temp = setup_block_numbers_package();
+
+    // Trace data of each block is saved to a separate file
+    test_runner(&temp)
+        .args([
+            "--exact",
+            "forking_integrationtest::block_numbers::per_block",
+            "--save-trace-data",
+        ])
+        .assert()
+        .code(0);
+
+    for block_number in [54060, 54061] {
+        assert!(
+            temp.join(TRACE_DIR)
+                .join(format!(
+                    "forking_integrationtest_block_numbers_per_block_block_{block_number}.json"
+                ))
+                .exists()
+        );
+    }
+}
+
+fn setup_block_numbers_package() -> TempDir {
+    let temp =
+        setup_package_with_file_patterns(Package::Name("forking".to_string()), BASE_FILE_PATTERNS);
+    temp.child("tests/block_numbers.cairo")
+        .write_str(&formatdoc!(
+            r#"
+            #[test]
+            #[fork(url: "{}", block_numbers: [54060, 54061])]
+            fn per_block() {{
+                let block_number = starknet::get_block_info().unbox().block_number;
+                assert!(block_number == 54060 || block_number == 54061);
+            }}
+
+            #[test]
+            #[fork(url: "{}", block_numbers: [54060, 54061])]
+            fn per_block_fails() {{
+                let block_number = starknet::get_block_info().unbox().block_number;
+                assert!(block_number == 54060, "wrong block");
+            }}
+            "#,
+            testnet_node_url(),
+            testnet_node_url()
+        ))
+        .unwrap();
+    temp
+}
+
+#[test]
+#[cfg_attr(feature = "cairo-native", ignore = "Native doesn't support debugger")]
+fn block_numbers_launch_debugger_fails() {
+    let temp =
+        setup_package_with_file_patterns(Package::Name("forking".to_string()), BASE_FILE_PATTERNS);
+
+    let manifest_path = temp.child("Scarb.toml");
+    let existing = fs::read_to_string(&manifest_path).unwrap();
+    manifest_path
+        .write_str(&formatdoc!(
+            "{existing}
+            [profile.dev.cairo]
+            unstable-add-statements-code-locations-debug-info = true
+            unstable-add-statements-functions-debug-info = true
+            add-functions-debug-info = true
+            skip-optimizations = true
+            add-types-debug-info = true",
+        ))
+        .unwrap();
+
+    temp.child("tests/block_numbers.cairo")
+        .write_str(&formatdoc!(
+            r#"
+            #[test]
+            #[fork(url: "{}", block_numbers: [54060, 54061])]
+            fn per_block() {{}}
+            "#,
+            testnet_node_url(),
+        ))
+        .unwrap();
+
+    let output = test_runner(&temp)
+        .args([
+            "--exact",
+            "forking_integrationtest::block_numbers::per_block",
+            "--launch-debugger",
+        ])
+        .assert()
+        .code(2);
+
+    assert_stdout_contains(
+        output,
+        "[ERROR] --launch-debugger is not supported for tests forking multiple blocks",
     );
 }

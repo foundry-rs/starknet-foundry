@@ -152,7 +152,7 @@ pub async fn execute_workspace(
     let overall_summary = OverallSummaryMessage::new(&all_tests, total_filtered_count);
     let mut all_failed_tests: Vec<&AnyTestCaseSummary> = extract_failed_tests(&all_tests).collect();
     if deterministic_output {
-        all_failed_tests.sort_by(|a, b| a.name().unwrap_or("").cmp(b.name().unwrap_or("")));
+        all_failed_tests.sort_by_key(|test| (test.name().unwrap_or(""), test.block_number()));
     }
 
     FailedTestsCache::new(&cache_dir).save_failed_tests(&all_failed_tests)?;

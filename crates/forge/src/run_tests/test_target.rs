@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Result, bail};
 use forge_runner::backtrace::{
     LazyContractBacktraceDataMapping, TestAnnotations, is_backtrace_enabled,
 };
@@ -55,6 +55,23 @@ pub enum TestTargetRunResult {
     Interrupted(TestTargetSummary),
 }
 
+/// Each test case started with `--launch-debugger` waits for its own debugger connection,
+/// so a test split into several cases by `block_numbers` would never finish.
+fn ensure_debugger_supported(
+    tests: &TestTargetWithResolvedConfig,
+    forge_config: &ForgeConfig,
+) -> Result<()> {
+    let forked_blocks_count = tests
+        .test_cases
+        .iter()
+        .filter(|case| case.block_number.is_some())
+        .count();
+    if forge_config.test_runner_config.launch_debugger && forked_blocks_count > 1 {
+        bail!("--launch-debugger is not supported for tests forking multiple blocks");
+    }
+    Ok(())
+}
+
 #[tracing::instrument(skip_all, level = "debug")]
 pub async fn run_for_test_target(
     tests: TestTargetWithResolvedConfig,
@@ -75,10 +92,13 @@ pub async fn run_for_test_target(
     // Shared across all test case tasks, so each contract's backtrace data is built once and reused.
     let contract_backtrace_mapping = Arc::new(LazyContractBacktraceDataMapping::new());
 
+    ensure_debugger_supported(&tests, &forge_config)?;
+
     let mut tasks = FuturesUnordered::new();
 
     for case in tests.test_cases {
         let case_name = case.name.clone();
+        let block_number = case.block_number;
         let filter_result = tests_filter.filter(&case);
 
         match filter_result {
@@ -91,9 +111,10 @@ pub async fn run_for_test_target(
                     }));
                 }
                 ExcludeReason::Ignored => {
-                    tasks.push(tokio::task::spawn(async {
+                    tasks.push(tokio::task::spawn(async move {
                         Ok(AnyTestCaseSummary::Single(TestCaseSummary::Ignored {
                             name: case_name,
+                            block_number,
                         }))
                     }));
                 }
@@ -155,7 +176,7 @@ pub async fn run_for_test_target(
             .iter()
             .filter(|r| should_print_test_result_message(r))
             .collect();
-        sorted_results.sort_by_key(|r| r.name().unwrap_or(""));
+        sorted_results.sort_by_key(|r| (r.name().unwrap_or(""), r.block_number()));
         for result in sorted_results {
             print_test_result(result);
         }

@@ -1,8 +1,9 @@
 //! Support for `#[fork(..., block_numbers: [N1, N2, ...])]`.
 //!
 //! The attribute only sets a fork config that lists all blocks. `snforge` turns every test with
-//! such config into one test per block, named `<test_name>_block_<N>`. Doing it at runtime keeps
-//! it independent of the order in which attributes are expanded.
+//! such config into one test case per block. The cases keep the name of the test and are told
+//! apart by the block number shown in the output. Doing it at runtime keeps it independent of
+//! the order in which attributes are expanded.
 
 use super::{BLOCK_NUMBERS_ARG, ForkCollector};
 use crate::{

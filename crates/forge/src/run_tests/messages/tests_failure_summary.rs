@@ -15,7 +15,13 @@ impl TestsFailureSummaryMessage {
     pub fn new(all_failed_tests: &[&AnyTestCaseSummary]) -> Self {
         let failed_test_names = all_failed_tests
             .iter()
-            .map(|any_test_case_summary| any_test_case_summary.name().unwrap().to_string())
+            .map(|any_test_case_summary| {
+                let name = any_test_case_summary.name().unwrap();
+                match any_test_case_summary.block_number() {
+                    Some(block_number) => format!("{name} (block: {block_number})"),
+                    None => name.to_string(),
+                }
+            })
             .collect();
 
         Self { failed_test_names }

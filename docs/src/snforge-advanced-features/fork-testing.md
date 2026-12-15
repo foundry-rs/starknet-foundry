@@ -99,12 +99,18 @@ You can do it by passing `block_number`, `block_hash`, `block_tag` arguments to 
 To run the same test on several blocks, pass a list of block numbers in the `block_numbers` argument instead of `block_number`.
 It can be used both with a fork name from `Scarb.toml` and with `url`, e.g. `#[fork(url: "http://example.com", block_numbers: [123, 456])]`.
 
-`snforge` creates a separate test for each block, named `<test_name>_block_<block_number>`.
-Each of them is reported like any other test. Test filters (e.g. `snforge test <name>`, `--exact`, `--skip`) and `--partition` use the name of the test in code, so they always select all of its blocks. Selecting a single block is not supported.
-
 ```rust
 {{#include ../../listings/fork_testing/tests/block_numbers.cairo}}
 ```
+
+`snforge` runs the test separately for each block and reports each result with its block number:
+
+```shell
+[PASS] fork_testing_integrationtest::block_numbers::test_using_forked_state (block: 200000, l1_gas: ~0, l1_data_gas: ~0, l2_gas: ~...)
+[PASS] fork_testing_integrationtest::block_numbers::test_using_forked_state (block: 300000, l1_gas: ~0, l1_data_gas: ~0, l2_gas: ~...)
+```
+
+Test filters (e.g. `snforge test <name>`, `--exact`, `--skip`) and `--partition` always select all blocks of a test. Selecting a single block is not supported.
 
 > 📝 **Note**
 > `block_numbers` cannot be combined with `block_number`, `block_hash` or `block_tag`.

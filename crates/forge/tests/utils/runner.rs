@@ -683,6 +683,7 @@ mod tests {
     fn single_failed(name: &str) -> AnyTestCaseSummary {
         AnyTestCaseSummary::Single(TestCaseSummary::Failed {
             name: name.to_string(),
+            block_number: None,
             msg: None,
             debugging_trace: None,
             fuzzer_args: Vec::new(),
@@ -693,12 +694,14 @@ mod tests {
     fn single_ignored(name: &str) -> AnyTestCaseSummary {
         AnyTestCaseSummary::Single(TestCaseSummary::Ignored {
             name: name.to_string(),
+            block_number: None,
         })
     }
 
     fn fuzzing_ignored(name: &str) -> AnyTestCaseSummary {
         AnyTestCaseSummary::Fuzzing(TestCaseSummary::Ignored {
             name: name.to_string(),
+            block_number: None,
         })
     }
 

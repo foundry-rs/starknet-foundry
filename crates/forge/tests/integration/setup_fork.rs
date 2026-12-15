@@ -547,40 +547,46 @@ fn fork_block_numbers() {
 
     let result = run_test_case(&test, ForgeTrackedResource::CairoSteps);
 
-    let mut names: Vec<_> = TestCase::find_test_result(&result)
+    let test_target = TestCase::find_test_result(&result);
+    let mut cases: Vec<_> = test_target
         .test_case_summaries
         .iter()
         .map(|case| {
             let name = case.name().unwrap();
-            let name = name.rsplit("::").next().unwrap().to_string();
-            (name, case.is_passed())
+            let name = name.rsplit("::").next().unwrap();
+            (name, case.block_number(), case.is_passed())
         })
         .collect();
-    names.sort();
+    cases.sort_unstable();
 
+    // Test cases run per block keep the name of the test
     assert_eq!(
-        names,
+        cases,
         [
-            ("fork_block_numbers_block_54060", false),
-            ("fork_block_numbers_block_54061", false),
-            ("fork_block_numbers_with_test_case_1_block_54060", true),
-            ("fork_block_numbers_with_test_case_1_block_54061", true),
-            ("fork_block_numbers_with_test_case_2_block_54060", true),
-            ("fork_block_numbers_with_test_case_2_block_54061", true),
-            ("fork_block_numbers_with_test_case_block_54060", true),
-            ("fork_block_numbers_with_test_case_block_54061", true),
+            ("fork_block_numbers", Some(54060), false),
+            ("fork_block_numbers", Some(54061), false),
+            ("fork_block_numbers_with_test_case", Some(54060), true),
+            ("fork_block_numbers_with_test_case", Some(54061), true),
+            ("fork_block_numbers_with_test_case_1", Some(54060), true),
+            ("fork_block_numbers_with_test_case_1", Some(54061), true),
+            ("fork_block_numbers_with_test_case_2", Some(54060), true),
+            ("fork_block_numbers_with_test_case_2", Some(54061), true),
         ]
-        .map(|(name, passed)| (name.to_string(), passed))
     );
 
-    assert_case_output_contains(
-        &result,
-        "fork_block_numbers_block_54060",
-        "block number: 54060",
-    );
-    assert_case_output_contains(
-        &result,
-        "fork_block_numbers_block_54061",
-        "block number: 54061",
-    );
+    for block_number in [54060, 54061] {
+        let case = test_target
+            .test_case_summaries
+            .iter()
+            .find(|case| {
+                case.name().unwrap().ends_with("::fork_block_numbers")
+                    && case.block_number() == Some(block_number)
+            })
+            .unwrap();
+        assert!(
+            case.msg()
+                .unwrap()
+                .contains(&format!("block number: {block_number}"))
+        );
+    }
 }

@@ -198,7 +198,7 @@ fn build_test_case_with_config(
 
     Ok(TestCaseWithConfig {
         config: raw_config.into(),
-        compiled_name: name.clone(),
+        block_number: None,
         name,
         test_details,
     })
@@ -239,7 +239,7 @@ fn split_per_block(test_case: TestCaseWithConfig) -> Vec<TestCaseWithConfig> {
         .into_iter()
         .map(|(block_number, fork_config)| {
             let mut case = test_case.clone();
-            case.name = format!("{}_block_{block_number}", test_case.name);
+            case.block_number = Some(block_number);
             case.config.fork_config = Some(fork_config);
             case
         })

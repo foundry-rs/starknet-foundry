@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 #### Added
 
 - JSON support for all `snforge` commands
-- `#[fork]` now accepts a `block_numbers` list (e.g. `#[fork("MAINNET", block_numbers: [123, 456])]`) to run the test once per block. Each block gets a separate test named `<test_name>_block_<block_number>`.
+- `#[fork]` now accepts a `block_numbers` list (e.g. `#[fork("MAINNET", block_numbers: [123, 456])]`) to run the test once per block. Results are reported per block, e.g. `[PASS] my_test (block: 123, ...)`.
 
 #### Changed
 

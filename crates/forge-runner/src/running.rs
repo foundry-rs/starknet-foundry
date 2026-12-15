@@ -521,6 +521,7 @@ fn extract_test_case_summary(
                 }
                 TestCaseSummary::Failed {
                     name: case.name.clone(),
+                    block_number: case.block_number,
                     msg: Some(message).map(|msg| {
                         add_test_backtrace_footer(
                             msg,
@@ -552,6 +553,7 @@ fn extract_test_case_summary(
         // `available_gas` may be specified with Scarb ~2.4
         Err(error) => TestCaseSummary::Failed {
             name: case.name.clone(),
+            block_number: case.block_number,
             msg: Some(error.to_string()),
             fuzzer_args: Vec::default(),
             test_statistics: (),
