@@ -11,7 +11,7 @@ use sncast::compat::starkli;
 use sncast::helpers::configuration::CastConfig;
 use sncast::helpers::rpc::RpcArgs;
 use sncast::response::account::import::AccountImportResponse;
-use sncast::signers::{KeystoreSpec, SignerSpec, keystore_password};
+use sncast::signers::{KeystoreSpec, SignerSpec, keystore_password, parse_password_env_name};
 use sncast::{check_if_legacy_contract, get_chain_id, handle_rpc_error};
 use starknet_rust::core::types::{BlockId, BlockTag, FunctionCall, StarknetError};
 use starknet_rust::core::utils::get_selector_from_name;
@@ -35,7 +35,7 @@ pub struct ImportStarkli {
     pub keystore: Utf8PathBuf,
 
     /// Environment variable containing the keystore password
-    #[arg(long)]
+    #[arg(long, value_parser = parse_password_env_name)]
     pub keystore_password_env: Option<String>,
 
     /// Add a profile with this name to snfoundry.toml
