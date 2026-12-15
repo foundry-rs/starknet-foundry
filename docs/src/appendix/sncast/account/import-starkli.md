@@ -4,27 +4,11 @@ Convert a starkli account JSON file and encrypted keystore into a native sncast 
 
 The account metadata is stored in the V2 accounts file and the existing encrypted keystore becomes its tagged signer. Subsequent commands select the account by name and do not need the global `--keystore` flag.
 
-The account may be deployed or undeployed. Whether it is deployed, and whether its class is a legacy (Cairo 0) class, is read from the selected network rather than from the account file's `deployment.status`.
+Only deployed accounts can be imported. The address is read from `deployment.address`; a file without it is rejected. To import such an account, deploy it first, or import it manually with [`sncast account import --address`](./import.md).
 
-The account's implementation class hash is taken from `deployment.class_hash` or, when the file omits it, from the network for an account already deployed at its address. A class hash from the file must match the class of a deployed account, and for an undeployed account the class must be declared on the selected network. If the file omits the class hash and the account is not deployed, the import fails.
+Whether the account is deployed, its class hash, and whether its class is a legacy (Cairo 0) class are read from the selected network rather than from the account file. If no contract is deployed at the address, the import fails, regardless of the file's `deployment.status`. If the file contains `deployment.class_hash`, it must match the class hash of the deployed account; if it omits it, the class hash is taken from the network.
 
-## Account address
-
-When the account file contains `deployment.address`, that address is imported. If the file also contains `deployment.salt`, the address must match the one computed from the salt and the account settings in the file listed below.
-
-Account files created by older versions of `sncast account create --keystore` omit `deployment.address` until the account is deployed. For these files the address is computed from the file itself, using these fields:
-
-| Account type | Fields used to compute the address |
-|---|---|
-| OpenZeppelin | `variant.public_key`, `deployment.salt`, `deployment.class_hash` |
-| Ready (`argent`) | `variant.owner` (or `variant.signer`), `variant.guardian`, `deployment.salt`, `deployment.class_hash` |
-| Braavos | the single Stark signer, `deployment.salt`, `deployment.context.variant` set to `braavos`, `deployment.context.base_account_class_hash` (or `mock_implementation`) |
-
-A Braavos address is computed from its base account class rather than its implementation class, so a Braavos file without `deployment.class_hash` can still be imported when the account is already deployed at the computed address and the network provides its class hash.
-
-Ready addresses assume the Cairo 1 account (v0.4.0 or later). If a required field is missing or malformed, the import fails without writing anything. Addresses of legacy (Cairo 0) proxy accounts, which use `variant.implementation`, are not computed. Other account files without an address, for example those of accounts other tools could not deploy, are not supported.
-
-The native account does not retain a Ready account's guardian or a Braavos account's base account class. `sncast account deploy` deploys Ready accounts without a guardian and Braavos accounts with sncast's default base account class. An undeployed account using a guardian or another base account class must be deployed with the tool that created it; `sncast account deploy` refuses to deploy it because the resulting address would differ from the imported one.
+Because the address is never derived from the account metadata, accounts created by older versions of starkli, wallets or `sncast account create --keystore` are supported as long as they are deployed.
 
 ## `--account-file <PATH>`
 Required. Path to the starkli JSON account file.
