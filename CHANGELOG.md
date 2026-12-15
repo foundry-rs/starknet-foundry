@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--keystore` and `--keystore-password-env` flags for `sncast account create` and `sncast account import` to store an account's private key in an encrypted keystore referenced from the accounts file. Such accounts are then selected by name with `--account`, like any other account. The keystore password is read from the configured environment variable (or `SNCAST_KEYSTORE_PASSWORD` by default), or prompted for in an interactive terminal.
 - `sncast account delete --chain-id` for selecting the account's chain, including custom chains.
 - `sncast account migrate` command to update the schema of the accounts file to latest version.
+- `--skip-if-declared` flag for `sncast declare`. If the class is already declared, the command exits successfully and prints the existing class hash.
 
 #### Changed
 
@@ -61,7 +62,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Added
 
-- `--skip-if-declared` flag for `sncast declare`. If the class is already declared, the command exits successfully and prints the existing class hash.
 - `get tx-trace` command to get the execution trace of a transaction.
 - `--verifier` flag for `sncast declare` to verify the contract after declaration. It can be combined with `--test-files` and `--confirm-verification` in the same way as in `sncast verify`
 - `get class` command to get the contract class definition associated with the given class hash or class address.
