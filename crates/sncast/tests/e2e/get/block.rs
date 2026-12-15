@@ -261,3 +261,19 @@ async fn test_nonexistent_block() {
         },
     );
 }
+
+#[tokio::test]
+async fn test_l1_accepted_block_id() {
+    let args = vec!["get", "block", "l1_accepted", "--url", URL];
+    let snapbox = runner(&args);
+    let output = snapbox.assert().failure();
+
+    assert_stderr_contains(
+        output,
+        indoc! {r"
+        Command: get block
+        Error: Block was not found
+        ",
+        },
+    );
+}
