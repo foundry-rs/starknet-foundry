@@ -10,6 +10,8 @@ Whether the account is deployed, its class hash, and whether its class is a lega
 
 Because the address is never derived from the account metadata, accounts created by older versions of starkli, wallets or `sncast account create --keystore` are supported as long as they are deployed.
 
+Argent (`ready`) accounts with a guardian are not supported, because sncast signs transactions with the owner key only. The guardian is read from the deployed account, not from the account file, so an account whose guardian was changed after the file was created is checked against its current state.
+
 ## `--account-file <PATH>`
 Required. Path to the starkli JSON account file.
 

@@ -6,16 +6,18 @@ use camino::Utf8PathBuf;
 use clap::Args;
 use configuration::resolve_config_file;
 use foundry_ui::UI;
-use sncast::accounts::{AccountRecord, AccountRepository};
+use sncast::accounts::{AccountRecord, AccountRepository, AccountType};
 use sncast::compat::starkli;
 use sncast::helpers::configuration::CastConfig;
 use sncast::helpers::rpc::RpcArgs;
 use sncast::response::account::import::AccountImportResponse;
 use sncast::signers::{KeystoreSpec, SignerSpec, keystore_password};
 use sncast::{check_if_legacy_contract, get_chain_id, handle_rpc_error};
-use starknet_rust::core::types::{BlockId, BlockTag, StarknetError};
+use starknet_rust::core::types::{BlockId, BlockTag, FunctionCall, StarknetError};
+use starknet_rust::core::utils::get_selector_from_name;
 use starknet_rust::providers::jsonrpc::{HttpTransport, JsonRpcClient};
 use starknet_rust::providers::{Provider, ProviderError};
+use starknet_types_core::felt::Felt;
 
 /// Convert a starkli account/keystore pair into a native sncast account.
 #[derive(Args, Debug)]
@@ -95,6 +97,13 @@ pub async fn import_starkli(
         );
     }
 
+    if account.account_type == Some(AccountType::Ready) {
+        ensure!(
+            get_guardian(provider, address).await? == Felt::ZERO,
+            "Argent accounts with a guardian are not supported"
+        );
+    }
+
     let chain_id = get_chain_id(provider).await?;
     account.legacy = Some(check_if_legacy_contract(Some(class_hash), address, provider).await?);
     account.deployed = Some(true);
@@ -114,6 +123,41 @@ pub async fn import_starkli(
         add_profile,
         account_name: account_name.into(),
     })
+}
+
+/// Reads the guardian of a deployed Argent account from the network.
+///
+/// The guardian stored in the starkli file can be stale, since it can be changed on-chain.
+/// Cairo 1 Argent accounts expose `get_guardian`, Cairo 0 ones expose `getGuardian`.
+async fn get_guardian(provider: &JsonRpcClient<HttpTransport>, address: Felt) -> Result<Felt> {
+    for entry_point in ["get_guardian", "getGuardian"] {
+        let call = FunctionCall {
+            contract_address: address,
+            entry_point_selector: get_selector_from_name(entry_point)
+                .expect("Failed to get selector"),
+            calldata: vec![],
+        };
+        match provider
+            .call(call, BlockId::Tag(BlockTag::PreConfirmed))
+            .await
+        {
+            Ok(result) => {
+                return result.first().copied().with_context(|| {
+                    format!("`{entry_point}` of account {address:#x} returned no value")
+                });
+            }
+            // A missing entry point is reported either as a dedicated error or as a contract
+            // error (revert), depending on the node and the Cairo version of the account.
+            Err(ProviderError::StarknetError(
+                StarknetError::EntrypointNotFound | StarknetError::ContractError(_),
+            )) => {}
+            Err(error) => return Err(handle_rpc_error(error)),
+        }
+    }
+
+    bail!(
+        "Failed to read the guardian of Argent account {address:#x}: neither `get_guardian` nor `getGuardian` could be called"
+    )
 }
 
 fn canonical_utf8_path(path: &Utf8PathBuf) -> Result<Utf8PathBuf> {
@@ -145,7 +189,6 @@ mod tests {
     use sncast::accounts::{AccountName, ChainId};
     use sncast::signers::KeystoreFile;
     use starknet_rust::signers::SigningKey;
-    use starknet_types_core::felt::Felt;
     use wiremock::matchers::{body_partial_json, method};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -564,6 +607,166 @@ mod tests {
                 };
                 assert!(spec.path().is_absolute());
                 assert_eq!(spec.password_env(), Some("PATH"));
+            }
+        }
+    }
+
+    async fn mock_guardian(server: &MockServer, entry_point: &str, response: Value) {
+        let selector = get_selector_from_name(entry_point).unwrap();
+        let mut body = json!({"jsonrpc": "2.0", "id": 1});
+        body.as_object_mut()
+            .unwrap()
+            .extend(response.as_object().unwrap().clone());
+        Mock::given(method("POST"))
+            .and(body_partial_json(json!({
+                "method": "starknet_call",
+                "params": {"request": {"entry_point_selector": format!("{selector:#x}")}}
+            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .mount(server)
+            .await;
+    }
+
+    #[tokio::test]
+    #[expect(clippy::too_many_lines)]
+    async fn import_starkli_rejects_argent_accounts_with_guardian() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = Utf8PathBuf::from_path_buf(directory.path().to_owned()).unwrap();
+        let keystore = root.join("key.json");
+        // Reuse an existing environment value as a test password without mutating the process
+        // environment (other tests run concurrently).
+        let password = std::env::var("PATH").unwrap();
+        KeystoreFile::create(&keystore, Felt::ONE, &password).unwrap();
+        let public_key = SigningKey::from_secret_scalar(Felt::ONE)
+            .verifying_key()
+            .scalar();
+        let sierra_class = json!({"result": {
+            "sierra_program": [],
+            "contract_class_version": "0.1.0",
+            "entry_points_by_type": {"CONSTRUCTOR": [], "EXTERNAL": [], "L1_HANDLER": []},
+            "abi": "[]"
+        }});
+        let entrypoint_not_found = json!({"error": {"code": 21, "message": "Requested entrypoint does not exist in the contract"}});
+        let contract_error = json!({"error": {
+            "code": 40,
+            "message": "Contract error",
+            "data": {"revert_error": "ENTRYPOINT_NOT_FOUND"}
+        }});
+        let rpc_error = json!({"error": {"code": -32603, "message": "Internal error"}});
+
+        // (case, `get_guardian` response, `getGuardian` response, expected error)
+        for (case, get_guardian, get_guardian_cairo0, expected_error) in [
+            ("no_guardian", Some(json!({"result": ["0x0"]})), None, None),
+            (
+                "guardian",
+                Some(json!({"result": ["0x5"]})),
+                None,
+                Some("Argent accounts with a guardian are not supported"),
+            ),
+            (
+                "cairo0_no_guardian",
+                Some(entrypoint_not_found.clone()),
+                Some(json!({"result": ["0x0"]})),
+                None,
+            ),
+            (
+                "cairo0_guardian",
+                Some(contract_error.clone()),
+                Some(json!({"result": ["0x5"]})),
+                Some("Argent accounts with a guardian are not supported"),
+            ),
+            (
+                "no_guardian_entry_point",
+                Some(contract_error),
+                Some(entrypoint_not_found),
+                Some(
+                    "Failed to read the guardian of Argent account 0x123: neither `get_guardian` nor `getGuardian` could be called",
+                ),
+            ),
+            (
+                "empty_result",
+                Some(json!({"result": []})),
+                None,
+                Some("`get_guardian` of account 0x123 returned no value"),
+            ),
+            (
+                "rpc_error",
+                Some(rpc_error),
+                None,
+                Some("Unknown RPC error"),
+            ),
+        ] {
+            let server = MockServer::start().await;
+            mock_rpc(
+                &server,
+                "starknet_getClassHashAt",
+                json!({"result": "0x456"}),
+            )
+            .await;
+            mock_rpc(&server, "starknet_getClass", sierra_class.clone()).await;
+            mock_rpc(&server, "starknet_chainId", json!({"result": "0x1"})).await;
+            if let Some(response) = get_guardian {
+                mock_guardian(&server, "get_guardian", response).await;
+            }
+            if let Some(response) = get_guardian_cairo0 {
+                mock_guardian(&server, "getGuardian", response).await;
+            }
+            let provider = sncast::get_provider(&server.uri().parse().unwrap()).unwrap();
+            let case_root = root.join(case);
+            std::fs::create_dir(&case_root).unwrap();
+            let accounts_file = case_root.join("accounts.json");
+            let original = b"{}\n";
+            std::fs::write(&accounts_file, original).unwrap();
+            let repository = AccountRepository::try_new(&accounts_file).unwrap();
+            let starkli_file = case_root.join("starkli.json");
+            let account = json!({
+                "variant": {
+                    "type": "argent",
+                    "owner": format!("{public_key:#x}"),
+                    // The file is ignored: the guardian is read from the network.
+                    "guardian": "0x0"
+                },
+                "deployment": {"status": "deployed", "address": "0x123", "class_hash": "0x456"}
+            });
+            std::fs::write(&starkli_file, serde_json::to_vec(&account).unwrap()).unwrap();
+            let import = ImportStarkli {
+                name: Some("imported".to_owned()),
+                account_file: starkli_file,
+                keystore: keystore.clone(),
+                keystore_password_env: Some("PATH".to_owned()),
+                add_profile: None,
+                rpc: RpcArgs::default(),
+                silent: true,
+            };
+
+            let result = import_starkli(
+                &repository,
+                &provider,
+                &import,
+                &CastConfig::default(),
+                &UI::default(),
+            )
+            .await;
+
+            if let Some(expected_error) = expected_error {
+                let error = result
+                    .err()
+                    .unwrap_or_else(|| panic!("{case} unexpectedly succeeded"));
+                assert!(
+                    format!("{error:#}").contains(expected_error),
+                    "{case}: {error:#}"
+                );
+                assert_eq!(std::fs::read(&accounts_file).unwrap(), original, "{case}");
+            } else {
+                result.unwrap_or_else(|error| panic!("{case}: {error:#}"));
+                let record = repository
+                    .find(
+                        &ChainId::from(Felt::ONE),
+                        &AccountName::new("imported").unwrap(),
+                    )
+                    .unwrap();
+                assert_eq!(record.account_type, Some(AccountType::Ready), "{case}");
+                assert_eq!(record.deployed, Some(true), "{case}");
             }
         }
     }
