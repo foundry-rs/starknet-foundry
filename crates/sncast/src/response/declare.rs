@@ -88,13 +88,10 @@ impl OutputLink for DeclareTransactionResponse {
 impl OutputLink for AlreadyDeclaredResponse {
     const TITLE: &'static str = "class";
 
-    fn format_links(&self, provider: Box<dyn LinkProvider>) -> String {
-        formatdoc!(
-            "
-            class: {}
-            ",
-            provider.class(self.class_hash)
-        )
+    fn get_links(&self, provider: Box<dyn LinkProvider>) -> Vec<ExplorerLink> {
+        ExplorerLinkBuilder::new()
+            .class(provider.class(self.class_hash))
+            .build()
     }
 }
 
