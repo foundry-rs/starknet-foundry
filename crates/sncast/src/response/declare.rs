@@ -150,6 +150,7 @@ impl Message for DeployCommandMessage {
 
         formatdoc!(
             "
+
             {header}
             {command}
             {hint}
