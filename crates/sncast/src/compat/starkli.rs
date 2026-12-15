@@ -24,7 +24,7 @@ pub fn load_account_with_password(
     let account_info: Value = read_json_file(account_path)?;
 
     let parse_to_felt = |pointer: &str| -> Option<Felt> {
-        string_value(&account_info, pointer).and_then(|value| value.parse().ok())
+        string_value(&account_info, pointer).and_then(|value| Felt::from_hex(&value).ok())
     };
 
     let account_type = string_value(&account_info, "/variant/type")
@@ -76,7 +76,7 @@ fn optional_felt(json: &Value, pointer: &str) -> Result<Option<Felt>> {
         None | Some(Value::Null) => Ok(None),
         Some(value) => value
             .as_str()
-            .and_then(|value| value.parse().ok())
+            .and_then(|value| Felt::from_hex(value).ok())
             .map(Some)
             .with_context(|| format!("Invalid felt at `{pointer}` in account JSON file")),
     }
@@ -119,7 +119,7 @@ fn braavos_public_key(account_info: &Value) -> Result<Option<Felt>> {
     );
 
     Ok(string_value(account_info, "/variant/signers/0/public_key")
-        .and_then(|value| value.parse().ok()))
+        .and_then(|value| Felt::from_hex(&value).ok()))
 }
 
 fn string_value(json: &Value, pointer: &str) -> Option<String> {
@@ -223,6 +223,49 @@ mod tests {
         let result = load_account_with_password(&path, &fixtures.join("my_key.json"), "123");
 
         assert!(result.unwrap_err().to_string().contains(error));
+    }
+
+    #[test]
+    fn felts_are_parsed_as_hex_with_or_without_prefix() {
+        let json = json!({"prefixed": "0x10", "unprefixed": "10", "number": 16});
+
+        assert_eq!(
+            optional_felt(&json, "/prefixed").unwrap(),
+            Some(Felt::from(16))
+        );
+        assert_eq!(
+            optional_felt(&json, "/unprefixed").unwrap(),
+            Some(Felt::from(16))
+        );
+        assert_eq!(optional_felt(&json, "/missing").unwrap(), None);
+        assert!(
+            optional_felt(&json, "/number")
+                .unwrap_err()
+                .to_string()
+                .contains("Invalid felt at `/number`")
+        );
+    }
+
+    #[test]
+    fn unprefixed_felts_in_account_file_are_parsed_as_hex() {
+        let fixtures = Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/keystore");
+        let mut account: Value = serde_json::from_str(
+            &std::fs::read_to_string(fixtures.join("my_account_argent.json")).unwrap(),
+        )
+        .unwrap();
+        let owner = account["variant"]["owner"].as_str().unwrap().to_owned();
+        account["variant"]["owner"] = json!(owner.trim_start_matches("0x"));
+        account["deployment"]["address"] = json!("123abc");
+        let directory = tempfile::tempdir().unwrap();
+        let path = Utf8PathBuf::from_path_buf(directory.path().join("account.json")).unwrap();
+        std::fs::write(&path, serde_json::to_vec(&account).unwrap()).unwrap();
+
+        let account =
+            load_account_with_password(&path, &fixtures.join("my_key.json"), "123").unwrap();
+
+        assert_eq!(account.public_key, Felt::from_hex(&owner).unwrap());
+        assert_eq!(account.address, Felt::from_hex("0x123abc").unwrap());
+        verify_private_key(&account).unwrap();
     }
 
     #[test_case(Some(json!("off")), None; "off")]
