@@ -14,7 +14,7 @@ Address of the contract. It can be either:
 Optional.
 
 Block identifier on which nonce should be fetched.
-Possible values: `pre_confirmed`, `latest`, block hash (0x prefixed string), and block number (u64).
+Possible values: `pre_confirmed`, `latest`, `l1_accepted`, block hash (0x prefixed string), and block number (u64).
 `pre_confirmed` is used as a default value.
 
 ## `--url, -u <RPC_URL>`

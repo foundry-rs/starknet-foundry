@@ -18,7 +18,7 @@ use starknet_rust::accounts::{AccountFactory, AccountFactoryError};
 use starknet_rust::core::types::ExecutionResult;
 use starknet_rust::core::types::{
     BlockId, BlockTag,
-    BlockTag::{Latest, PreConfirmed},
+    BlockTag::{L1Accepted, Latest, PreConfirmed},
     ContractClass,
     StarknetError::{ClassHashNotFound, ContractNotFound, TransactionHashNotFound},
 };
@@ -457,11 +457,12 @@ pub fn get_block_id(value: &str) -> Result<BlockId> {
     match value {
         "pre_confirmed" => Ok(BlockId::Tag(PreConfirmed)),
         "latest" => Ok(BlockId::Tag(Latest)),
+        "l1_accepted" => Ok(BlockId::Tag(L1Accepted)),
         _ if value.starts_with("0x") => Ok(BlockId::Hash(Felt::from_hex(value)?)),
         _ => match value.parse::<u64>() {
             Ok(value) => Ok(BlockId::Number(value)),
             Err(_) => Err(anyhow::anyhow!(
-                "Incorrect value passed for block_id = {value}. Possible values are `pre_confirmed`, `latest`, block hash (hex) and block number (u64)"
+                "Incorrect value passed for block_id = {value}. Possible values are `pre_confirmed`, `latest`, `l1_accepted`, block hash (hex) and block number (u64)"
             )),
         },
     }
@@ -660,7 +661,7 @@ mod tests {
     use conversions::string::IntoHexStr;
     use starknet_rust::core::types::{
         BlockId,
-        BlockTag::{Latest, PreConfirmed},
+        BlockTag::{L1Accepted, Latest, PreConfirmed},
         Felt,
     };
     use starknet_rust::core::utils::UdcUniqueSettings;
@@ -670,9 +671,11 @@ mod tests {
     fn test_get_block_id() {
         let pending_block = get_block_id("pre_confirmed").unwrap();
         let latest_block = get_block_id("latest").unwrap();
+        let l1_accepted_block = get_block_id("l1_accepted").unwrap();
 
         assert_eq!(pending_block, BlockId::Tag(PreConfirmed));
         assert_eq!(latest_block, BlockId::Tag(Latest));
+        assert_eq!(l1_accepted_block, BlockId::Tag(L1Accepted));
     }
 
     #[test]
@@ -702,7 +705,7 @@ mod tests {
         let block = get_block_id("mariusz").unwrap_err();
         assert!(block
             .to_string()
-            .contains("Incorrect value passed for block_id = mariusz. Possible values are `pre_confirmed`, `latest`, block hash (hex) and block number (u64)"));
+            .contains("Incorrect value passed for block_id = mariusz. Possible values are `pre_confirmed`, `latest`, `l1_accepted`, block hash (hex) and block number (u64)"));
     }
 
     #[test]

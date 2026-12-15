@@ -92,7 +92,7 @@ async fn test_invalid_block_id() {
         output,
         indoc! {r"
         Command: get nonce
-        Error: Incorrect value passed for block_id = invalid_block. Possible values are `pre_confirmed`, `latest`, block hash (hex) and block number (u64)
+        Error: Incorrect value passed for block_id = invalid_block. Possible values are `pre_confirmed`, `latest`, `l1_accepted`, block hash (hex) and block number (u64)
         "},
     );
 }
