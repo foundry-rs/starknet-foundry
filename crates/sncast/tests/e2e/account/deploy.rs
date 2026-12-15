@@ -49,7 +49,7 @@ pub async fn test_happy_case(class_hash: &str, account_type: &str, case_name: &s
     snapbox.stdout_eq(indoc!(
         r#"
         {"command":"account deploy","transaction_hash":"[..]","type":"response"}
-        {"links":"transaction: [..]","title":"account deployment","type":"notification"}
+        {"links":{"transaction":"https://sepolia.voyager.online/tx/0x[..]"},"title":"account deployment","type":"notification"}
     "#
     ));
 
@@ -99,7 +99,7 @@ pub async fn test_happy_case_max_fee() {
     snapbox.stdout_eq(indoc!(
         r#"
         {"command":"account deploy","transaction_hash":"[..]","type":"response"}
-        {"links":"transaction: [..]","title":"account deployment","type":"notification"}
+        {"links":{"transaction":"https://sepolia.voyager.online/tx/0x[..]"},"title":"account deployment","type":"notification"}
     "#
     ));
 
@@ -149,7 +149,7 @@ pub async fn test_happy_case_add_profile() {
     snapbox.stdout_eq(indoc!(
         r#"
         {"command":"account deploy","transaction_hash":"[..]","type":"response"}
-        {"links":"transaction: [..]","title":"account deployment","type":"notification"}
+        {"links":{"transaction":"https://sepolia.voyager.online/tx/0x[..]"},"title":"account deployment","type":"notification"}
     "#
     ));
 
@@ -270,7 +270,7 @@ pub async fn test_valid_class_hash() {
         Transaction Hash: 0x[..]
 
         To see account deployment details, visit:
-        transaction: https://sepolia.voyager.online/tx/0x[..]
+        Transaction: https://sepolia.voyager.online/tx/0x[..]
     "});
 }
 
@@ -302,7 +302,7 @@ pub async fn test_valid_no_max_fee() {
         Transaction Hash: 0x[..]
 
         To see account deployment details, visit:
-        transaction: https://sepolia.voyager.online/tx/0x[..]
+        Transaction: https://sepolia.voyager.online/tx/0x[..]
     "});
 }
 
@@ -440,7 +440,7 @@ pub async fn test_json_output_format() {
         .current_dir(tempdir.path());
     snapbox.assert().stdout_eq(indoc! {r#"
         {"command":"account deploy","transaction_hash":"0x0[..]","type":"response"}
-        {"links":"transaction: https://sepolia.voyager.online/tx/0x0[..]","title":"account deployment","type":"notification"}
+        {"links":{"transaction":"https://sepolia.voyager.online/tx/0x[..]"},"title":"account deployment","type":"notification"}
     "#});
 }
 
