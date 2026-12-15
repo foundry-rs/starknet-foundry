@@ -1,8 +1,8 @@
 use crate::starknet_commands::account::{
     generate_add_profile_message, profile_exists, save_account,
 };
-use anyhow::{Context, Result, anyhow, bail, ensure};
-use camino::Utf8PathBuf;
+use anyhow::{Context, Result, bail, ensure};
+use camino::{Utf8Path, Utf8PathBuf};
 use clap::Args;
 use configuration::resolve_config_file;
 use foundry_ui::UI;
@@ -14,7 +14,7 @@ use sncast::response::account::import::AccountImportResponse;
 use sncast::signers::{KeystoreSpec, SignerSpec, keystore_password, parse_password_env_name};
 use sncast::{check_if_legacy_contract, get_chain_id, handle_rpc_error};
 use starknet_rust::core::types::{BlockId, BlockTag, FunctionCall, StarknetError};
-use starknet_rust::core::utils::get_selector_from_name;
+use starknet_rust::macros::selector;
 use starknet_rust::providers::jsonrpc::{HttpTransport, JsonRpcClient};
 use starknet_rust::providers::{Provider, ProviderError};
 use starknet_types_core::felt::Felt;
@@ -130,11 +130,13 @@ pub async fn import_starkli(
 /// The guardian stored in the starkli file can be stale, since it can be changed on-chain.
 /// Cairo 1 Argent accounts expose `get_guardian`, Cairo 0 ones expose `getGuardian`.
 async fn get_guardian(provider: &JsonRpcClient<HttpTransport>, address: Felt) -> Result<Felt> {
-    for entry_point in ["get_guardian", "getGuardian"] {
+    for (entry_point, entry_point_selector) in [
+        ("get_guardian", selector!("get_guardian")),
+        ("getGuardian", selector!("getGuardian")),
+    ] {
         let call = FunctionCall {
             contract_address: address,
-            entry_point_selector: get_selector_from_name(entry_point)
-                .expect("Failed to get selector"),
+            entry_point_selector,
             calldata: vec![],
         };
         match provider
@@ -160,17 +162,14 @@ async fn get_guardian(provider: &JsonRpcClient<HttpTransport>, address: Felt) ->
     )
 }
 
-fn canonical_utf8_path(path: &Utf8PathBuf) -> Result<Utf8PathBuf> {
-    let canonical = std::fs::canonicalize(path)
-        .with_context(|| format!("Failed to canonicalize keystore `{path}`"))?;
-
-    Utf8PathBuf::from_path_buf(canonical)
-        .map_err(|path| anyhow!("Keystore path is not valid UTF-8: {}", path.display()))
+fn canonical_utf8_path(path: &Utf8Path) -> Result<Utf8PathBuf> {
+    path.canonicalize_utf8()
+        .with_context(|| format!("Failed to canonicalize keystore `{path}`"))
 }
 
 fn native_account_from_starkli(
-    account_file: &Utf8PathBuf,
-    keystore: &Utf8PathBuf,
+    account_file: &Utf8Path,
+    keystore: &Utf8Path,
     password: &str,
     password_env: Option<String>,
 ) -> Result<AccountRecord> {
@@ -188,6 +187,7 @@ mod tests {
     use serde_json::{Value, json};
     use sncast::accounts::{AccountName, ChainId};
     use sncast::signers::KeystoreFile;
+    use starknet_rust::core::utils::get_selector_from_name;
     use starknet_rust::signers::SigningKey;
     use tempfile::TempDir;
     use test_case::test_case;

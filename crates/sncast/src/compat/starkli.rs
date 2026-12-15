@@ -1,8 +1,7 @@
-use anyhow::{Context, Result, anyhow, bail, ensure};
-use camino::Utf8PathBuf;
-use serde::de::DeserializeOwned;
-use serde_json::{Deserializer, Value};
-use starknet_rust::signers::{SigningKey, VerifyingKey};
+use anyhow::{Context, Result, bail, ensure};
+use camino::Utf8Path;
+use serde_json::Value;
+use starknet_rust::signers::SigningKey;
 use starknet_types_core::felt::Felt;
 
 use crate::accounts::{AccountRecord, AccountType};
@@ -14,27 +13,22 @@ use crate::signers::{KeystoreFile, PrivateKeySpec, SignerSpec};
 /// never derived from the account metadata. The import command resolves the class hash and the
 /// deployment state from the network.
 pub fn load_account_with_password(
-    account_path: &Utf8PathBuf,
-    keystore_path: &Utf8PathBuf,
+    account_path: &Utf8Path,
+    keystore_path: &Utf8Path,
     password: &str,
 ) -> Result<AccountRecord> {
     check_files_exist(keystore_path, account_path)?;
 
     let private_key = KeystoreFile::decrypt(keystore_path, password)?.secret_scalar();
-    let account_info: Value = read_json_file(account_path)?;
+    let account_info = read_json_file(account_path)?;
 
-    let parse_to_felt = |pointer: &str| -> Option<Felt> {
-        string_value(&account_info, pointer).and_then(|value| Felt::from_hex(&value).ok())
+    let account_type = match string_value(&account_info, "/variant/type")
+        .context("Missing `variant.type` in account JSON file")?
+    {
+        "argent" => AccountType::Ready,
+        other => other.parse()?,
     };
 
-    let account_type = string_value(&account_info, "/variant/type")
-        .map(|account_type| match account_type.as_str() {
-            "argent" => "ready".to_owned(),
-            _ => account_type,
-        })
-        .and_then(|account_type| account_type.parse().ok());
-
-    let account_type = account_type.context("Failed to get type key")?;
     let public_key = match account_type {
         AccountType::Ready => {
             // Starkli renamed `signer` to `owner`, retaining it as a serde alias.
@@ -44,12 +38,12 @@ pub fn load_account_with_password(
                 account_info.pointer("/variant/signer"),
             ) {
                 (Some(_), Some(_)) => bail!("duplicate field `owner` in starkli account variant"),
-                (Some(_), None) => parse_to_felt("/variant/owner"),
-                (None, Some(_)) => parse_to_felt("/variant/signer"),
+                (Some(owner), None) => felt_value(owner, "/variant/owner")?,
+                (None, Some(signer)) => felt_value(signer, "/variant/signer")?,
                 (None, None) => None,
             }
         }
-        AccountType::OpenZeppelin => parse_to_felt("/variant/public_key"),
+        AccountType::OpenZeppelin => optional_felt(&account_info, "/variant/public_key")?,
         AccountType::Braavos => braavos_public_key(&account_info)?,
     }
     .context("Failed to get public key from account JSON file")?;
@@ -72,34 +66,41 @@ pub fn load_account_with_password(
 }
 
 fn optional_felt(json: &Value, pointer: &str) -> Result<Option<Felt>> {
-    match json.pointer(pointer) {
-        None | Some(Value::Null) => Ok(None),
-        Some(value) => value
-            .as_str()
-            .and_then(|value| Felt::from_hex(value).ok())
-            .map(Some)
-            .with_context(|| format!("Invalid felt at `{pointer}` in account JSON file")),
-    }
+    json.pointer(pointer)
+        .map_or(Ok(None), |value| felt_value(value, pointer))
 }
 
-pub fn verify_private_key(account: &AccountRecord) -> Result<VerifyingKey> {
+/// Parses a hex felt string found at `pointer`; `null` is treated as absent.
+fn felt_value(value: &Value, pointer: &str) -> Result<Option<Felt>> {
+    if value.is_null() {
+        return Ok(None);
+    }
+    value
+        .as_str()
+        .and_then(|value| Felt::from_hex(value).ok())
+        .map(Some)
+        .with_context(|| format!("Invalid felt at `{pointer}` in account JSON file"))
+}
+
+pub fn verify_private_key(account: &AccountRecord) -> Result<()> {
     let private_key = account
         .signer
         .private_key()
         .context("Private key not found in starkli account")?;
 
-    let signing_key = SigningKey::from_secret_scalar(private_key);
-    let verifying_key = signing_key.verifying_key();
+    let public_key = SigningKey::from_secret_scalar(private_key)
+        .verifying_key()
+        .scalar();
+    ensure!(
+        public_key == account.public_key,
+        "Public key and private key from keystore do not match"
+    );
 
-    if verifying_key.scalar() != account.public_key {
-        bail!("Public key and private key from keystore do not match");
-    }
-
-    Ok(verifying_key)
+    Ok(())
 }
 
 fn braavos_public_key(account_info: &Value) -> Result<Option<Felt>> {
-    match string_value(account_info, "/variant/multisig/status").as_deref() {
+    match string_value(account_info, "/variant/multisig/status") {
         Some("off") => {}
         Some("on") => bail!("Braavos accounts cannot be imported with multisig on"),
         _ => {
@@ -114,41 +115,25 @@ fn braavos_public_key(account_info: &Value) -> Result<Option<Felt>> {
         .context("Braavos accounts can only be imported with one seed signer")?;
 
     ensure!(
-        string_value(account_info, "/variant/signers/0/type").as_deref() == Some("stark"),
+        string_value(account_info, "/variant/signers/0/type") == Some("stark"),
         "Braavos accounts can only be imported with a Stark seed signer"
     );
 
-    Ok(string_value(account_info, "/variant/signers/0/public_key")
-        .and_then(|value| Felt::from_hex(&value).ok()))
+    optional_felt(account_info, "/variant/signers/0/public_key")
 }
 
-fn string_value(json: &Value, pointer: &str) -> Option<String> {
-    json.pointer(pointer)
-        .and_then(Value::as_str)
-        .map(str::to_owned)
+fn string_value<'a>(json: &'a Value, pointer: &str) -> Option<&'a str> {
+    json.pointer(pointer).and_then(Value::as_str)
 }
 
-fn read_json_file<T>(path: &Utf8PathBuf) -> Result<T>
-where
-    T: DeserializeOwned + Default,
-{
+fn read_json_file(path: &Utf8Path) -> Result<Value> {
     let contents =
         std::fs::read_to_string(path).with_context(|| format!("Failed to read a file = {path}"))?;
-    if contents.trim().is_empty() {
-        return Ok(T::default());
-    }
-
-    let deserializer = &mut Deserializer::from_str(&contents);
-    serde_path_to_error::deserialize(deserializer).map_err(|error| {
-        let field = error.path().to_string();
-        anyhow!(
-            "Failed to parse field `{field}` in file '{path}': {}",
-            error.into_inner()
-        )
-    })
+    serde_json::from_str(&contents)
+        .with_context(|| format!("Failed to parse account file '{path}'"))
 }
 
-fn check_files_exist(keystore_path: &Utf8PathBuf, account_path: &Utf8PathBuf) -> Result<()> {
+fn check_files_exist(keystore_path: &Utf8Path, account_path: &Utf8Path) -> Result<()> {
     if !keystore_path.exists() {
         bail!("Keystore file = {keystore_path} does not exist");
     }
@@ -161,6 +146,7 @@ fn check_files_exist(keystore_path: &Utf8PathBuf, account_path: &Utf8PathBuf) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use camino::Utf8PathBuf;
     use serde_json::json;
     use test_case::test_case;
 
@@ -202,7 +188,7 @@ mod tests {
 
     #[test_case(json!({"owner": "0x1", "signer": "0x1"}), "duplicate field `owner`"; "identical_aliases")]
     #[test_case(json!({"owner": "0x1", "signer": "0x2"}), "duplicate field `owner`"; "conflicting_aliases")]
-    #[test_case(json!({"signer": "invalid"}), "Failed to get public key"; "malformed_alias")]
+    #[test_case(json!({"signer": "invalid"}), "Invalid felt at `/variant/signer`"; "malformed_alias")]
     fn argent_import_rejects_ambiguous_or_malformed_owner(mut variant: Value, error: &str) {
         variant["type"] = json!("argent");
         let account = json!({
