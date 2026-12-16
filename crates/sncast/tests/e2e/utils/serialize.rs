@@ -159,6 +159,42 @@ async fn test_abi_file_missing_type() {
 }
 
 #[tokio::test]
+async fn test_felt_out_of_range() {
+    let tempdir = tempdir().unwrap();
+    let abi_file_path = Utf8PathBuf::from(DATA_TRANSFORMER_CONTRACT_ABI_PATH);
+    let temp_abi_file_path = tempdir.path().join(abi_file_path.file_name().unwrap());
+    std::fs::copy(abi_file_path, &temp_abi_file_path)
+        .expect("Failed to copy ABI file to temp directory");
+
+    // Field prime, the smallest value that does not fit in felt252
+    let calldata = "3618502788666131213697322783095070105623107215331596699973092056135872020481";
+
+    let args = vec![
+        "utils",
+        "serialize",
+        "--arguments",
+        calldata,
+        "--abi-file",
+        temp_abi_file_path.to_str().unwrap(),
+        "--function",
+        "simple_fn",
+    ];
+
+    let output = runner(&args).current_dir(tempdir.path()).assert().failure();
+
+    assert_stderr_contains(
+        output,
+        indoc! {r#"
+        Command: utils serialize
+        Error: Error while processing Cairo-like calldata
+
+        Caused by:
+            Failed to parse value "3618502788666131213697322783095070105623107215331596699973092056135872020481" into type "core::felt252": value is out of range for felt252
+    "#},
+    );
+}
+
+#[tokio::test]
 async fn test_happy_case_json() {
     let tempdir = tempdir().unwrap();
 
