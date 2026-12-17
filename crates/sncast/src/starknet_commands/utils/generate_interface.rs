@@ -57,7 +57,7 @@ pub async fn generate_interface(
         .response;
 
     let ContractClass::Sierra(class) = class else {
-        bail!("Interface generation is only supported for Sierra (Cairo 1) contract classes");
+        bail!("Interface generation is only supported for Sierra contract classes");
     };
 
     let abi = serde_json::from_str::<Vec<AbiEntry>>(&class.abi)
