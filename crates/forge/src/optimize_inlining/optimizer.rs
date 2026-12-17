@@ -27,9 +27,6 @@ pub struct Optimizer {
 
 impl Message for Optimizer {
     fn text(&self) -> String {
-        let mut sorted_results: Vec<_> = self.results.iter().collect();
-        sorted_results.sort_by_key(|r| r.threshold);
-
         let mut table = Table::new();
         table.load_style(UTF8_FULL.with_rounded_corners());
         table.set_content_arrangement(ContentArrangement::Dynamic);
@@ -41,7 +38,7 @@ impl Message for Optimizer {
             Cell::new("Status"),
         ]);
 
-        for r in sorted_results {
+        for r in self.sorted_results() {
             let status = if r.tests_passed && r.error.is_none() {
                 "✓"
             } else {
@@ -77,7 +74,7 @@ impl Message for Optimizer {
 
     fn json(&self) -> serde_json::Value {
         serde_json::json!({
-            "results": self.results,
+            "results": self.sorted_results(),
         })
     }
 }
@@ -351,5 +348,12 @@ impl Optimizer {
 
         #[allow(clippy::cast_precision_loss)]
         (max_gas, max_contract_code_l2_gas as f64)
+    }
+
+    fn sorted_results(&self) -> Vec<&OptimizationIterationResult> {
+        let mut sorted_results: Vec<_> = self.results.iter().collect();
+        sorted_results.sort_by_key(|r| r.threshold);
+
+        sorted_results
     }
 }
