@@ -42,7 +42,7 @@ pub enum Commands {
     /// Calculate selector from name
     Selector(selector::Selector),
 
-    /// TODO:
+    /// Generate Cairo interface from a deployed contract
     GenerateInterface(generate_interface::GenerateInterface),
 }
 
