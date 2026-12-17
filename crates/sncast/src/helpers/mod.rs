@@ -1,6 +1,7 @@
 pub mod account;
 pub mod artifacts;
 pub mod block_explorer;
+pub mod block_id;
 pub mod braavos;
 pub mod command;
 pub mod config;

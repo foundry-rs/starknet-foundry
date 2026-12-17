@@ -18,7 +18,7 @@ use starknet_rust::accounts::{AccountFactory, AccountFactoryError};
 use starknet_rust::core::types::ExecutionResult;
 use starknet_rust::core::types::{
     BlockId, BlockTag,
-    BlockTag::{L1Accepted, Latest, PreConfirmed},
+    BlockTag::PreConfirmed,
     ContractClass,
     StarknetError::{ClassHashNotFound, ContractNotFound, TransactionHashNotFound},
 };
@@ -217,7 +217,9 @@ pub async fn get_nonce(
 ) -> Result<Felt> {
     provider
         .get_nonce(
-            get_block_id(block_id).context("Failed to obtain block id")?,
+            block_id
+                .parse::<helpers::block_id::BlockId>()
+                .context("Failed to obtain block id")?,
             address,
         )
         .await
@@ -453,21 +455,6 @@ fn map_encoding(legacy: bool) -> ExecutionEncoding {
     }
 }
 
-pub fn get_block_id(value: &str) -> Result<BlockId> {
-    match value {
-        "pre_confirmed" => Ok(BlockId::Tag(PreConfirmed)),
-        "latest" => Ok(BlockId::Tag(Latest)),
-        "l1_accepted" => Ok(BlockId::Tag(L1Accepted)),
-        _ if value.starts_with("0x") => Ok(BlockId::Hash(Felt::from_hex(value)?)),
-        _ => match value.parse::<u64>() {
-            Ok(value) => Ok(BlockId::Number(value)),
-            Err(_) => Err(anyhow::anyhow!(
-                "Incorrect value passed for block_id = {value}. Possible values are `pre_confirmed`, `latest`, `l1_accepted`, block hash (hex) and block number (u64)"
-            )),
-        },
-    }
-}
-
 #[derive(Debug)]
 pub struct ErrorData {
     pub data: ByteArray,
@@ -654,59 +641,14 @@ mod tests {
     use crate::accounts::AccountRepository;
     use crate::{
         AccountType, PartialWaitParams, extract_or_generate_salt,
-        get_account_record_from_repository, get_block_id, udc_uniqueness,
+        get_account_record_from_repository, udc_uniqueness,
     };
     use camino::Utf8PathBuf;
     use configuration::{Override, override_optional};
     use conversions::string::IntoHexStr;
-    use starknet_rust::core::types::{
-        BlockId,
-        BlockTag::{L1Accepted, Latest, PreConfirmed},
-        Felt,
-    };
+    use starknet_rust::core::types::Felt;
     use starknet_rust::core::utils::UdcUniqueSettings;
     use starknet_rust::core::utils::UdcUniqueness::{NotUnique, Unique};
-
-    #[test]
-    fn test_get_block_id() {
-        let pending_block = get_block_id("pre_confirmed").unwrap();
-        let latest_block = get_block_id("latest").unwrap();
-        let l1_accepted_block = get_block_id("l1_accepted").unwrap();
-
-        assert_eq!(pending_block, BlockId::Tag(PreConfirmed));
-        assert_eq!(latest_block, BlockId::Tag(Latest));
-        assert_eq!(l1_accepted_block, BlockId::Tag(L1Accepted));
-    }
-
-    #[test]
-    fn test_get_block_id_hex() {
-        let block = get_block_id("0x0").unwrap();
-
-        assert_eq!(
-            block,
-            BlockId::Hash(
-                Felt::from_hex(
-                    "0x0000000000000000000000000000000000000000000000000000000000000000"
-                )
-                .unwrap()
-            )
-        );
-    }
-
-    #[test]
-    fn test_get_block_id_num() {
-        let block = get_block_id("0").unwrap();
-
-        assert_eq!(block, BlockId::Number(0));
-    }
-
-    #[test]
-    fn test_get_block_id_invalid() {
-        let block = get_block_id("mariusz").unwrap_err();
-        assert!(block
-            .to_string()
-            .contains("Incorrect value passed for block_id = mariusz. Possible values are `pre_confirmed`, `latest`, `l1_accepted`, block hash (hex) and block number (u64)"));
-    }
 
     #[test]
     fn test_generate_salt() {

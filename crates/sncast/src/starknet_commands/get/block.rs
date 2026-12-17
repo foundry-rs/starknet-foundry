@@ -1,7 +1,7 @@
 use anyhow::Result;
 use clap::Args;
 use foundry_ui::UI;
-use sncast::get_block_id;
+use sncast::helpers::block_id::BlockId;
 use sncast::helpers::command::process_command_result;
 use sncast::helpers::configuration::CastConfig;
 use sncast::helpers::rpc::RpcArgs;
@@ -18,7 +18,7 @@ pub struct Block {
     /// Possible values: `pre_confirmed`, `latest`, `l1_accepted`, block hash (0x prefixed string)
     /// and block number (u64)
     #[arg(default_value = "pre_confirmed")]
-    pub id: String,
+    pub id: BlockId,
 
     /// Retrieve full transactions instead of only their hashes
     #[arg(long)]
@@ -35,7 +35,7 @@ pub struct Block {
 pub async fn block(block: Block, config: CastConfig, ui: &UI) -> Result<ExitCode> {
     let provider = block.rpc.get_provider(&config, ui).await?;
 
-    let result = get_block(&provider, &block.id, block.full, block.receipts)
+    let result = get_block(&provider, block.id, block.full, block.receipts)
         .await
         .map_err(handle_starknet_command_error);
 
@@ -45,12 +45,10 @@ pub async fn block(block: Block, config: CastConfig, ui: &UI) -> Result<ExitCode
 #[expect(clippy::result_large_err)]
 async fn get_block(
     provider: &JsonRpcClient<HttpTransport>,
-    block_id: &str,
+    block_id: BlockId,
     full: bool,
     receipts: bool,
 ) -> Result<BlockResponse, StarknetCommandError> {
-    let block_id = get_block_id(block_id)?;
-
     let block = if receipts {
         provider
             .get_block_with_receipts(block_id, None)

@@ -3,13 +3,14 @@ use anyhow::{Error, Result, bail};
 use clap::Args;
 use foundry_ui::UI;
 use primitive_types::U256;
+use sncast::helpers::block_id::BlockId;
 use sncast::helpers::command::process_command_result;
 use sncast::helpers::configuration::CastConfig;
 use sncast::helpers::rpc::RpcArgs;
 use sncast::helpers::token::Token;
 use sncast::response::errors::{StarknetCommandError, handle_starknet_command_error};
 use sncast::response::get::balance::BalanceResponse;
-use sncast::{get_account, get_account_record_from_repository, get_block_id, get_chain_id};
+use sncast::{get_account, get_account_record_from_repository, get_chain_id};
 use starknet_rust::{
     accounts::Account,
     core::{types::FunctionCall, utils::get_selector_from_name},
@@ -72,7 +73,7 @@ pub struct Balance {
     /// Possible values: `pre_confirmed`, `latest`, `l1_accepted`, block hash (0x prefixed string)
     /// and block number (u64)
     #[arg(short, long, default_value = "pre_confirmed")]
-    pub block_id: String,
+    pub block_id: BlockId,
 
     #[command(flatten)]
     pub rpc: RpcArgs,
@@ -130,10 +131,8 @@ pub async fn get_balance(
         entry_point_selector: get_selector_from_name("balance_of").expect("Failed to get selector"),
         calldata: vec![account_address],
     };
-    let block_id = get_block_id(&balance.block_id)?;
-
     let res = provider
-        .call(call, block_id)
+        .call(call, balance.block_id)
         .await
         .map_err(|err| StarknetCommandError::ProviderError(err.into()))?;
 

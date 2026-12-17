@@ -7,6 +7,7 @@ use clap::{ArgGroup, Args};
 use foundry_ui::UI;
 use shared::verify_and_warn_if_incompatible_rpc_version;
 use sncast::helpers::artifacts::sierra_class_from_file;
+use sncast::helpers::block_id;
 use sncast::helpers::command::process_command_result;
 use sncast::helpers::configuration::CastConfig;
 use sncast::helpers::rpc::{FreeProvider, RpcArgs};
@@ -15,7 +16,7 @@ use sncast::response::errors::{
     SNCastProviderError, StarknetCommandError, handle_starknet_command_error,
 };
 use sncast::response::explorer_link::block_explorer_link_if_allowed;
-use sncast::{Network, WaitForTx, get_account, get_block_id, get_provider};
+use sncast::{Network, WaitForTx, get_account, get_provider};
 use starknet_rust::core::types::contract::{SierraClass, SierraClassDebugInfo};
 use starknet_rust::core::types::{BlockId, ContractClass, FlattenedSierraClass};
 use starknet_rust::providers::Provider;
@@ -52,7 +53,7 @@ pub struct DeclareFrom {
     /// Possible values: `pre_confirmed`, `latest`, `l1_accepted`, block hash (0x prefixed string)
     /// and block number (u64)
     #[arg(short, long, default_value = "latest")]
-    pub block_id: String,
+    pub block_id: block_id::BlockId,
 
     /// If passed, omits ABI from the declared Sierra class. This changes the resulting class hash
     #[arg(long)]
@@ -120,7 +121,7 @@ pub async fn declare_from(
 ) -> Result<ExitCode> {
     let contract_source = get_contract_source(
         args.sierra_file,
-        &args.block_id,
+        args.block_id,
         args.class_hash.as_ref(),
         &args.source_rpc,
         &config,
@@ -230,7 +231,7 @@ async fn get_sierra_class(
 
 async fn get_contract_source(
     sierra_file: Option<PathBuf>,
-    block_id: &str,
+    block_id: block_id::BlockId,
     class_hash: Option<&ClassHash>,
     source_rpc: &SourceRpcArgs,
     config: &CastConfig,
@@ -241,14 +242,13 @@ async fn get_contract_source(
             sierra_path: sierra_file,
         })
     } else {
-        let block_id = get_block_id(block_id)?;
         let class_hash = class_hash.expect("missing class_hash").resolve(config)?;
         let source_provider = source_rpc.get_provider(ui).await?;
 
         Ok(ContractSource::Network {
             source_provider,
             class_hash,
-            block_id,
+            block_id: block_id.into(),
         })
     }
 }

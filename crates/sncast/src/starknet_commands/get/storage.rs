@@ -5,8 +5,9 @@ use anyhow::{Context, Result};
 use clap::Args;
 use foundry_ui::UI;
 use sncast::{
-    get_block_id,
-    helpers::{command::process_command_result, configuration::CastConfig, rpc::RpcArgs},
+    helpers::{
+        block_id::BlockId, command::process_command_result, configuration::CastConfig, rpc::RpcArgs,
+    },
     response::{
         errors::{StarknetCommandError, handle_starknet_command_error},
         get::storage::StorageResponse,
@@ -34,7 +35,7 @@ pub struct Storage {
     /// Possible values: `pre_confirmed`, `latest`, `l1_accepted`, block hash (0x prefixed string)
     /// and block number (u64)
     #[arg(short, long, default_value = "pre_confirmed")]
-    pub block_id: String,
+    pub block_id: BlockId,
 
     /// Fetch last block that modified slot under `key`
     #[arg(short = 'l', long)]
@@ -76,12 +77,10 @@ pub async fn storage(storage: Storage, config: CastConfig, ui: &UI) -> Result<Ex
     let flags = get_flags(&storage);
     let contract_address = storage.contract_address.resolve(&config)?;
     let key = storage.key.resolve()?;
-    let block_id = get_block_id(&storage.block_id)?;
-
     let provider = storage.rpc.get_provider(&config, ui).await?;
 
     let result = provider
-        .get_storage_at(contract_address, key, block_id, Some(&flags))
+        .get_storage_at(contract_address, key, storage.block_id, Some(&flags))
         .await
         .map(|res| StorageResponse::new(storage.key.key(), key, res))
         .map_err(|e| StarknetCommandError::ProviderError(e.into()))
