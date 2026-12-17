@@ -13,7 +13,8 @@ traverse-parent-directories = false
 exclude = [
     "foundry-rs.github.io/starknet-foundry/snforge_std",
     "starknet-faucet.vercel.app",
-    "marketplace.visualstudio.com"
+    "marketplace.visualstudio.com",
+    "rpc.pathfinder.swmansion.com"
 ]
 
 [output.html]
