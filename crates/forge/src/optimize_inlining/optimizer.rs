@@ -66,25 +66,11 @@ impl Message for Optimizer {
             .text_field(&table.to_string())
             .if_some(
                 self.find_best_result_by_gas().as_ref().ok(),
-                |builder, best| {
-                    builder.blank_line().text_field(&format!(
-                    "Lowest runtime gas cost: threshold={}, gas={:.0}, contract bytecode L2 gas={}",
-                    best.threshold,
-                    best.total_gas.l2(),
-                    best.contract_code_l2_gas
-                ))
-                },
+                |builder, best| builder.blank_line().text_field(&best.format("runtime gas")),
             )
             .if_some(
                 self.find_best_result_by_contract_size().as_ref().ok(),
-                |builder, best| {
-                    builder.text_field(&format!(
-                "Lowest contract size cost: threshold={}, gas={:.0}, contract bytecode L2 gas={}",
-                best.threshold,
-                best.total_gas.l2(),
-                best.contract_code_l2_gas
-            ))
-                },
+                |builder, best| builder.text_field(&best.format("contract size")),
             )
             .build()
     }
@@ -100,6 +86,15 @@ pub struct OptimalResult {
     pub threshold: u32,
     pub total_gas: TotalGas,
     pub contract_code_l2_gas: u64,
+}
+
+impl OptimalResult {
+    fn format(&self, label: &str) -> String {
+        format!(
+            "Lowest {label} cost: threshold={}, gas={:.0}, contract bytecode L2 gas={}",
+            self.threshold, self.total_gas.l2, self.contract_code_l2_gas
+        )
+    }
 }
 
 impl Optimizer {
