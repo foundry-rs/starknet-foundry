@@ -162,6 +162,7 @@ mod tests {
     use semver::Version;
     use shared::rpc::is_expected_version;
     use starknet_rust::providers::Provider;
+    use test_case::test_case;
 
     async fn assert_expected_spec_version(url: &Url) {
         let provider = get_provider(url).unwrap();
@@ -169,18 +170,18 @@ mod tests {
         assert!(is_expected_version(&Version::parse(&spec_version).unwrap()));
     }
 
+    #[test_case(FreeProvider::Zan; "zan")]
+    #[test_case(FreeProvider::Pathfinder; "pathfinder")]
     #[tokio::test]
-    async fn test_mainnet_url_happy_case() {
-        for provider in [FreeProvider::Zan, FreeProvider::Pathfinder] {
-            assert_expected_spec_version(&Network::free_mainnet_rpc(&provider)).await;
-        }
+    async fn test_mainnet_url_happy_case(provider: FreeProvider) {
+        assert_expected_spec_version(&Network::free_mainnet_rpc(&provider)).await;
     }
 
+    #[test_case(FreeProvider::Zan; "zan")]
+    #[test_case(FreeProvider::Pathfinder; "pathfinder")]
     #[tokio::test]
-    async fn test_sepolia_url_happy_case() {
-        for provider in [FreeProvider::Zan, FreeProvider::Pathfinder] {
-            assert_expected_spec_version(&Network::free_sepolia_rpc(&provider)).await;
-        }
+    async fn test_sepolia_url_happy_case(provider: FreeProvider) {
+        assert_expected_spec_version(&Network::free_sepolia_rpc(&provider)).await;
     }
 
     #[tokio::test]
