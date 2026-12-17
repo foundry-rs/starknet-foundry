@@ -47,8 +47,8 @@ impl Message for Optimizer {
             } else {
                 "✗"
             };
-            let gas_str = if r.tests_passed && r.error.is_none() {
-                format!("{:.0}", r.total_gas.l2())
+            let gas_str = if let Some(gas) = r.total_gas.as_ref() {
+                format!("{:.0}", gas.l2())
             } else {
                 "-".to_string()
             };
@@ -129,14 +129,15 @@ impl Optimizer {
             .into_iter()
             .min_by(|a, b| {
                 a.total_gas
-                    .l2()
-                    .total_cmp(&b.total_gas.l2())
+                    .as_ref()
+                    .map_or_default(TotalGas::l2)
+                    .total_cmp(&b.total_gas.as_ref().map_or_default(TotalGas::l2))
                     .then(a.contract_code_l2_gas.cmp(&b.contract_code_l2_gas))
                     .then(a.threshold.cmp(&b.threshold))
             })
             .map(|r| OptimalResult {
                 threshold: r.threshold,
-                total_gas: r.total_gas.clone(),
+                total_gas: r.total_gas.clone().unwrap_or_default(),
                 contract_code_l2_gas: r.contract_code_l2_gas,
             })
             .expect("valid_results must return at least one result"))
@@ -149,12 +150,17 @@ impl Optimizer {
             .min_by(|a, b| {
                 a.contract_code_l2_gas
                     .cmp(&b.contract_code_l2_gas)
-                    .then(a.total_gas.l2().total_cmp(&b.total_gas.l2()))
+                    .then(
+                        a.total_gas
+                            .as_ref()
+                            .map_or_default(TotalGas::l2)
+                            .total_cmp(&b.total_gas.as_ref().map_or_default(TotalGas::l2)),
+                    )
                     .then(a.threshold.cmp(&b.threshold))
             })
             .map(|r| OptimalResult {
                 threshold: r.threshold,
-                total_gas: r.total_gas.clone(),
+                total_gas: r.total_gas.clone().unwrap_or_default(),
                 contract_code_l2_gas: r.contract_code_l2_gas,
             })
             .expect("valid_results must return at least one result"))
@@ -187,7 +193,12 @@ impl Optimizer {
 
         let gas_points: Vec<(f64, f64)> = sorted_results
             .iter()
-            .map(|r| (f64::from(r.threshold), r.total_gas.l2() / max_gas))
+            .map(|r| {
+                (
+                    f64::from(r.threshold),
+                    r.total_gas.as_ref().map_or_default(TotalGas::l2) / max_gas,
+                )
+            })
             .collect();
 
         let bytecode_l2_gas_points: Vec<(f64, f64)> = sorted_results
@@ -303,7 +314,7 @@ impl Optimizer {
                 } else {
                     ui.println(&format!(
                         "  ✓ Tests passed, gas: {:.0}, max contract size: {} bytes, contract bytecode L2 gas: {}",
-                        result.total_gas.l2(),
+                        result.total_gas.as_ref().map_or_default(TotalGas::l2),
                         result.max_contract_size,
                         result.contract_code_l2_gas
                     ));
@@ -335,7 +346,7 @@ impl Optimizer {
 
         let max_gas = valid_results
             .iter()
-            .map(|r| r.total_gas.l2())
+            .map(|r| r.total_gas.as_ref().map_or_default(TotalGas::l2))
             .fold(1.0_f64, f64::max);
         let max_contract_code_l2_gas = valid_results
             .iter()

@@ -312,10 +312,7 @@ fn optimize_inlining_rejected_threshold() {
     };
     assert_eq!(result["threshold"], 0);
     assert_eq!(result["tests_passed"], false);
-    assert_eq!(
-        result["total_gas"],
-        json!({ "l1": 0.0, "l1_data": 0.0, "l2": 0.0 })
-    );
+    assert_eq!(result["total_gas"], Value::Null);
     assert!(
         result["error"]
             .as_str()

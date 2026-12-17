@@ -38,7 +38,8 @@ impl TotalGas {
 #[derive(Debug, Clone, Serialize)]
 pub struct OptimizationIterationResult {
     pub threshold: u32,
-    pub total_gas: TotalGas,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_gas: Option<TotalGas>,
     pub max_contract_size: u64,
     pub contract_code_l2_gas: u64,
     pub tests_passed: bool,
@@ -103,7 +104,7 @@ pub fn run_optimization_iteration(
     if let Err(e) = build_result {
         return Ok(OptimizationIterationResult {
             threshold,
-            total_gas: TotalGas::default(),
+            total_gas: None,
             max_contract_size: 0,
             contract_code_l2_gas: 0,
             tests_passed: false,
@@ -139,7 +140,7 @@ pub fn run_optimization_iteration(
     if !sizes_valid {
         return Ok(OptimizationIterationResult {
             threshold,
-            total_gas: TotalGas::default(),
+            total_gas: None,
             max_contract_size,
             contract_code_l2_gas,
             tests_passed: false,
@@ -164,9 +165,9 @@ pub fn run_optimization_iteration(
 
     let tests_passed = test_result.success;
     let total_gas = if tests_passed {
-        test_result.total_gas
+        Some(test_result.total_gas)
     } else {
-        TotalGas::default()
+        None
     };
 
     Ok(OptimizationIterationResult {
