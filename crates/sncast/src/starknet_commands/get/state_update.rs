@@ -15,8 +15,6 @@ use std::process::ExitCode;
 #[command(about = "Get the state update for the given block")]
 pub struct StateUpdate {
     /// Block identifier on which the state update should be fetched.
-    /// Possible values: `pre_confirmed`, `latest`, `l1_accepted`, block hash (0x prefixed string)
-    /// and block number (u64)
     #[arg(default_value = "pre_confirmed")]
     pub id: BlockId,
 

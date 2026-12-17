@@ -1,5 +1,5 @@
 use anyhow::anyhow;
-use clap::builder::{TypedValueParser, ValueParserFactory};
+use clap::builder::{PossibleValue, TypedValueParser, ValueParserFactory};
 use clap::error::ErrorKind;
 use clap::{Arg, Command};
 use starknet_rust::core::types::{BlockId as StarknetBlockId, BlockTag};
@@ -17,17 +17,18 @@ impl FromStr for BlockId {
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         let block_id = match value {
-            "pre_confirmed" => StarknetBlockId::Tag(BlockTag::PreConfirmed),
-            "latest" => StarknetBlockId::Tag(BlockTag::Latest),
-            "l1_accepted" => StarknetBlockId::Tag(BlockTag::L1Accepted),
-            _ if value.starts_with("0x") => StarknetBlockId::Hash(Felt::from_hex(value)?),
-            _ => StarknetBlockId::Number(value.parse::<u64>().map_err(|_| {
-                anyhow!(
-                    "Incorrect value passed for block_id = {value}. Possible values are `pre_confirmed`, `latest`, `l1_accepted`, block hash (hex) and block number (u64)"
-                )
-            })?),
+            "pre_confirmed" => Some(StarknetBlockId::Tag(BlockTag::PreConfirmed)),
+            "latest" => Some(StarknetBlockId::Tag(BlockTag::Latest)),
+            "l1_accepted" => Some(StarknetBlockId::Tag(BlockTag::L1Accepted)),
+            _ if value.starts_with("0x") => Felt::from_hex(value).map(StarknetBlockId::Hash).ok(),
+            _ => value.parse::<u64>().map(StarknetBlockId::Number).ok(),
         };
-        Ok(Self(block_id))
+
+        block_id.map(Self).ok_or_else(|| {
+            anyhow!(
+                "Incorrect value passed for block_id = {value}. Possible values are `pre_confirmed`, `latest`, `l1_accepted`, block hash (hex) and block number (u64)"
+            )
+        })
     }
 }
 
@@ -61,6 +62,17 @@ impl TypedValueParser for BlockIdParser {
         value
             .parse()
             .map_err(|err: anyhow::Error| cmd.clone().error(ErrorKind::InvalidValue, err))
+    }
+
+    fn possible_values(&self) -> Option<Box<dyn Iterator<Item = PossibleValue> + '_>> {
+        Some(Box::new(
+            [
+                PossibleValue::new("pre_confirmed"),
+                PossibleValue::new("latest"),
+                PossibleValue::new("l1_accepted"),
+            ]
+            .into_iter(),
+        ))
     }
 }
 
@@ -110,6 +122,14 @@ mod tests {
         let err = "mariusz".parse::<BlockId>().unwrap_err();
         assert!(err.to_string().contains(
             "Incorrect value passed for block_id = mariusz. Possible values are `pre_confirmed`, `latest`, `l1_accepted`, block hash (hex) and block number (u64)"
+        ));
+    }
+
+    #[test]
+    fn test_invalid_block_hash() {
+        let err = "0xmariusz".parse::<BlockId>().unwrap_err();
+        assert!(err.to_string().contains(
+            "Incorrect value passed for block_id = 0xmariusz. Possible values are `pre_confirmed`, `latest`, `l1_accepted`, block hash (hex) and block number (u64)"
         ));
     }
 }

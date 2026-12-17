@@ -70,8 +70,6 @@ pub struct Balance {
     pub contract_address: Option<ContractAddress>,
 
     /// Block identifier on which balance should be fetched.
-    /// Possible values: `pre_confirmed`, `latest`, `l1_accepted`, block hash (0x prefixed string)
-    /// and block number (u64)
     #[arg(short, long, default_value = "pre_confirmed")]
     pub block_id: BlockId,
 

@@ -26,8 +26,6 @@ pub struct Class {
     pub rpc: RpcArgs,
 
     /// Block identifier from which class should be fetched
-    /// Possible values: `pre_confirmed`, `latest`, `l1_accepted`, block hash (0x prefixed string)
-    /// and block number (u64)
     #[arg(short, long, default_value = "pre_confirmed")]
     pub block_id: block_id::BlockId,
 
