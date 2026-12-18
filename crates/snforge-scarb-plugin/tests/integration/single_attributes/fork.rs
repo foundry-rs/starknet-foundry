@@ -314,3 +314,37 @@ fn block_numbers_is_used_once() {
         &[Diagnostic::error("#[fork] can only be used once per item")],
     );
 }
+
+#[test]
+fn block_numbers_with_shorthand_arg() {
+    let args = quote!(("MAINNET", :block_number, block_numbers: [42, 43]));
+
+    let result = fork(args, empty_function());
+
+    assert_diagnostics(
+        &result,
+        &[Diagnostic::error(
+            "#[fork] shorthand arguments are not supported, found: <block_number>",
+        )],
+    );
+}
+
+#[test]
+fn overridden_with_shorthand_arg() {
+    let args = quote!(("MAINNET", :block_hash, block_number: 42));
+
+    let result = fork(args, empty_function());
+
+    assert_diagnostics(
+        &result,
+        &[Diagnostic::error(formatdoc!(
+            r#"
+                All options failed
+                - variant: #[fork] can be used with named arguments only [possible values: url, block_hash, block_number, block_tag]. invalid arguments found: "MAINNET", block_hash
+                - variant: #[fork] shorthand arguments are not supported, found: <block_hash>
+                - variant: #[fork] can be used with unnamed arguments only
+                Resolve at least one of them
+            "#
+        ))],
+    );
+}

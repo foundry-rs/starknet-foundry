@@ -59,14 +59,23 @@ pub enum TestTargetRunResult {
 /// so a test split into several cases by `block_numbers` would never finish.
 fn ensure_debugger_supported(
     tests: &TestTargetWithResolvedConfig,
+    tests_filter: &impl TestCaseFilter,
     forge_config: &ForgeConfig,
 ) -> Result<()> {
+    if !forge_config.test_runner_config.launch_debugger {
+        return Ok(());
+    }
+
+    // Only cases that will run matter, e.g. an ignored test is not started at all.
+    // Only need to know whether there is more than one, so stop counting at 2.
     let forked_blocks_count = tests
         .test_cases
         .iter()
         .filter(|case| case.block_number.is_some())
+        .filter(|case| matches!(tests_filter.filter(*case), FilterResult::Included))
+        .take(2)
         .count();
-    if forge_config.test_runner_config.launch_debugger && forked_blocks_count > 1 {
+    if forked_blocks_count > 1 {
         bail!("--launch-debugger is not supported for tests forking multiple blocks");
     }
     Ok(())
@@ -92,7 +101,7 @@ pub async fn run_for_test_target(
     // Shared across all test case tasks, so each contract's backtrace data is built once and reused.
     let contract_backtrace_mapping = Arc::new(LazyContractBacktraceDataMapping::new());
 
-    ensure_debugger_supported(&tests, &forge_config)?;
+    ensure_debugger_supported(&tests, tests_filter, &forge_config)?;
 
     let mut tasks = FuturesUnordered::new();
 

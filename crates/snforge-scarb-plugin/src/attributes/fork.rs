@@ -87,6 +87,7 @@ fn from_file_args(db: &SimpleParserDatabase, args: &Arguments) -> Result<TokenSt
 }
 
 fn overridden_args(db: &SimpleParserDatabase, args: &Arguments) -> Result<TokenStream, Diagnostic> {
+    args.assert_no_shorthand::<ForkCollector>()?;
     let &[arg] = args.unnamed().of_length::<1, ForkCollector>()?;
 
     let named_args = args.named();

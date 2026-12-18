@@ -24,6 +24,7 @@ pub fn for_each_block_args(
     args: &Arguments,
 ) -> Result<TokenStream, Diagnostic> {
     if args.has_unnamed() {
+        args.assert_no_shorthand::<ForkCollector>()?;
         let &[(_, name)] = args.unnamed().of_length::<1, ForkCollector>()?;
         let named_args = args.named();
         named_args.allow_only::<ForkCollector>(&[BLOCK_NUMBERS_ARG])?;

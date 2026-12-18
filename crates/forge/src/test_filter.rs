@@ -79,7 +79,11 @@ impl TestsFilter {
             match self.failed_tests_cache.load()?.as_slice() {
                 [] => {}
                 result => {
-                    test_cases.retain(|tc| result.iter().any(|name| name == &tc.name));
+                    test_cases.retain(|tc| {
+                        result
+                            .iter()
+                            .any(|failed_test| failed_test.matches(&tc.name, tc.block_number))
+                    });
                 }
             }
         }

@@ -175,17 +175,19 @@ impl Message for TestResultMessage {
             .as_ref()
             .map_or_default(|trace| format!("\n{trace}"));
 
-        let fuzzer_report = self
+        // Fuzzer report is set only for fuzzer tests and gas usage only for the other ones
+        let fuzzer_report_or_gas_usage = self
             .fuzzer_report
             .as_ref()
-            .map_or_default(std::string::ToString::to_string);
-
-        let gas_usage = self.gas_usage.map_or_default(|gas| {
-            format!(
-                " (l1_gas: ~{}, l1_data_gas: ~{}, l2_gas: ~{})",
-                gas.l1_gas, gas.l1_data_gas, gas.l2_gas
-            )
-        });
+            .map(std::string::ToString::to_string)
+            .or_else(|| {
+                self.gas_usage.map(|gas| {
+                    format!(
+                        "l1_gas: ~{}, l1_data_gas: ~{}, l2_gas: ~{}",
+                        gas.l1_gas, gas.l1_data_gas, gas.l2_gas
+                    )
+                })
+            });
 
         let gas_report = self
             .gas_report
@@ -197,7 +199,12 @@ impl Message for TestResultMessage {
             .as_ref()
             .map_or_default(|res| res.format_for_display(self.tracked_resource));
 
-        let details = with_block_number(format!("{fuzzer_report}{gas_usage}"), self.block_number);
+        let details = match (self.block_number, fuzzer_report_or_gas_usage) {
+            (Some(block_number), Some(summary)) => format!(" (block: {block_number}, {summary})"),
+            (Some(block_number), None) => format!(" (block: {block_number})"),
+            (None, Some(summary)) => format!(" ({summary})"),
+            (None, None) => String::new(),
+        };
 
         format!(
             "{result_header} {result_name}{details}{used_resources}{result_msg}{result_debug_trace}{gas_report}"
@@ -225,23 +232,10 @@ enum FuzzerReport {
 impl Display for FuzzerReport {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            FuzzerReport::Passed { runs, gas_info } => write!(f, " (runs: {runs}, {gas_info})"),
+            FuzzerReport::Passed { runs, gas_info } => write!(f, "runs: {runs}, {gas_info}"),
             FuzzerReport::Failed { runs, args } => {
-                write!(f, " (runs: {runs}, arguments: {args:?})")
+                write!(f, "runs: {runs}, arguments: {args:?}")
             }
         }
-    }
-}
-
-/// Adds the block number to the details in parentheses after the test name, e.g.
-/// ` (l2_gas: ~1)` becomes ` (block: 5, l2_gas: ~1)`.
-fn with_block_number(details: String, block_number: Option<u64>) -> String {
-    let Some(block_number) = block_number else {
-        return details;
-    };
-
-    match details.strip_prefix(" (") {
-        Some(details) => format!(" (block: {block_number}, {details}"),
-        None => format!(" (block: {block_number}){details}"),
     }
 }

@@ -113,7 +113,7 @@ pub enum TestCaseSummary<T: TestType> {
     Passed {
         /// Name of the test case
         name: String,
-        /// Block the test case forked at, see [`crate::package_tests::TestCase::block_number`]
+        /// Block the test case forked at
         block_number: Option<u64>,
         /// Message to be printed after the test case run
         msg: Option<String>,
@@ -132,7 +132,7 @@ pub enum TestCaseSummary<T: TestType> {
     Failed {
         /// Name of the test case
         name: String,
-        /// Block the test case forked at, see [`crate::package_tests::TestCase::block_number`]
+        /// Block the test case forked at
         block_number: Option<u64>,
         /// Message returned by the test case run
         msg: Option<String>,
@@ -147,7 +147,7 @@ pub enum TestCaseSummary<T: TestType> {
     Ignored {
         /// Name of the test case
         name: String,
-        /// Block the test case forked at, see [`crate::package_tests::TestCase::block_number`]
+        /// Block the test case forked at
         block_number: Option<u64>,
     },
     /// Test case skipped due to exit first or execution interrupted, test result is ignored.

@@ -73,7 +73,7 @@ pub fn maybe_save_trace_and_profile(
     {
         // Test cases run per block share the name, so the block keeps their files apart
         let name = match block_number {
-            Some(block_number) => format!("{name}_block_{block_number}"),
+            Some(block_number) => format!("{name}_#block_{block_number}"),
             None => name.clone(),
         };
         let name = sanitize_filename::sanitize(name.replace("::", "_"));

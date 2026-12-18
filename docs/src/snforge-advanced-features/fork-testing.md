@@ -111,6 +111,7 @@ It can be used both with a fork name from `Scarb.toml` and with `url`, e.g. `#[f
 ```
 
 Test filters (e.g. `snforge test <name>`, `--exact`, `--skip`) and `--partition` always select all blocks of a test. Selecting a single block is not supported.
+`--rerun-failed` reruns only the blocks that failed.
 
 > 📝 **Note**
 > `block_numbers` cannot be combined with `block_number`, `block_hash` or `block_tag`.
