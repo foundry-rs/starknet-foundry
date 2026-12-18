@@ -10,6 +10,8 @@ use sncast::helpers::{
 };
 use url::Url;
 
+mod balance;
+
 #[derive(Args, Debug)]
 pub struct Devnet {
     /// Devnet's instace URL. Omit to auto-detect;
@@ -20,7 +22,9 @@ pub struct Devnet {
 }
 
 #[derive(Debug, Subcommand)]
-enum DevnetCommands {}
+enum DevnetCommands {
+    Balance(balance::Balance),
+}
 
 pub async fn devnet(args: Devnet, config: CastConfig, ui: &UI) -> Result<ExitCode> {
     let provider = if let Some(url) = args.url {
@@ -32,5 +36,7 @@ pub async fn devnet(args: Devnet, config: CastConfig, ui: &UI) -> Result<ExitCod
         DevnetProvider::new(url.as_str())
     };
 
-    Ok(ExitCode::SUCCESS)
+    match args.command {
+        DevnetCommands::Balance(args) => balance::balance(args, provider, config, ui).await,
+    }
 }

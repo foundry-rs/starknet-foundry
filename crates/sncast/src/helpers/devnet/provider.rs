@@ -2,9 +2,12 @@ use crate::accounts::AccountRecord;
 use crate::signers::{PrivateKeySpec, SignerSpec};
 use ::serde::{Deserialize, Serialize, de::DeserializeOwned};
 use anyhow::{Context, Error, ensure};
+use primitive_types::U256;
 use reqwest::Client;
 use serde_json::json;
 use starknet_rust::core::types::{BlockId, PriceUnit};
+use starknet_rust::providers::JsonRpcClient;
+use starknet_rust::providers::jsonrpc::HttpTransport;
 use starknet_types_core::felt::Felt;
 use url::Url;
 
@@ -12,7 +15,7 @@ use url::Url;
 #[derive(Debug, Clone)]
 pub struct DevnetProvider {
     client: Client,
-    url: Url,
+    pub url: Url,
 }
 
 /// All Devnet-RPC methods as listed in the official docs.
@@ -136,8 +139,7 @@ struct AccountBalanceParams {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct AccountBalanceResponse {
-    /// The balance in the smallest unit, encoded as a decimal string.
-    pub amount: String,
+    pub amount: U256,
     pub unit: PriceUnit,
 }
 
@@ -167,5 +169,11 @@ impl From<&PredeployedAccount> for AccountRecord {
             account_type: None,
             signer: SignerSpec::PrivateKey(PrivateKeySpec::new(predeployed_account.private_key)),
         }
+    }
+}
+
+impl From<DevnetProvider> for JsonRpcClient<HttpTransport> {
+    fn from(value: DevnetProvider) -> Self {
+        JsonRpcClient::new(HttpTransport::new(value.url))
     }
 }
