@@ -512,8 +512,8 @@ jobs:
           max_attempts: 3
           retry_on: error
           command: |
-            # TODO(#2781): Use `mdbook build`
-            ./scripts/build_docs.sh
+            set -e
+            mdbook build docs
             cargo build --profile ci -p forge --locked
             cp target/ci/snforge ~/.cargo/bin/
             ./scripts/verify_cairo_listings.sh
