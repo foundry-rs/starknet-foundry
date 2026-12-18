@@ -56,6 +56,7 @@ pub fn compile_default(scarb_metadata: &Metadata, ui: &Arc<UI>) -> Result<()> {
         .arg("build")
         .arg("-w")
         .arg("--test")
+        .json(ui.is_json())
         .run()
         .map_err(|e| anyhow::anyhow!("Build failed: {e}"))?;
 
@@ -94,6 +95,7 @@ pub fn run_optimization_iteration(
         .arg("build")
         .arg("-w")
         .arg("--test")
+        .json(ui.is_json())
         .run();
 
     if let Err(e) = build_result {

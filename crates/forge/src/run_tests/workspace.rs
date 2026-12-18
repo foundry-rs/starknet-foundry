@@ -54,6 +54,7 @@ pub async fn run_for_workspace(args: TestArgs, ui: Arc<UI>) -> Result<ExitStatus
         args.scarb_args.features.clone(),
         args.scarb_args.profile.clone(),
         args.no_optimization,
+        ui.is_json(),
     )?;
 
     let WorkspaceExecutionSummary { all_tests } =

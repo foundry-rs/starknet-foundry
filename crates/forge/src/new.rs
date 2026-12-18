@@ -2,6 +2,7 @@ use crate::scarb::config::SCARB_MANIFEST_TEMPLATE_CONTENT;
 use crate::{CAIRO_EDITION, NewArgs, Template};
 use anyhow::{Context, Ok, Result, anyhow, bail, ensure};
 use camino::Utf8PathBuf;
+use foundry_ui::UI;
 use include_dir::{Dir, DirEntry, include_dir};
 use indoc::formatdoc;
 use scarb_api::version::scarb_version;
@@ -27,9 +28,12 @@ struct Dependency {
 }
 
 impl Dependency {
-    fn add(&self, scarb_manifest_path: &PathBuf) -> Result<()> {
+    fn add(&self, scarb_manifest_path: &PathBuf, json: bool) -> Result<()> {
         let mut cmd = ScarbCommand::new_with_stdio();
-        cmd.manifest_path(scarb_manifest_path).offline().arg("add");
+        cmd.manifest_path(scarb_manifest_path)
+            .offline()
+            .json(json)
+            .arg("add");
 
         if self.dev {
             cmd.arg("--dev");
@@ -50,7 +54,7 @@ struct TemplateManifestConfig {
 }
 
 impl TemplateManifestConfig {
-    fn add_dependencies(&self, scarb_manifest_path: &PathBuf) -> Result<()> {
+    fn add_dependencies(&self, scarb_manifest_path: &PathBuf, json: bool) -> Result<()> {
         if env::var("DEV_DISABLE_SNFORGE_STD_DEPENDENCY").is_err() {
             let snforge_version = env!("CARGO_PKG_VERSION");
             Dependency {
@@ -58,11 +62,11 @@ impl TemplateManifestConfig {
                 version: snforge_version.to_string(),
                 dev: true,
             }
-            .add(scarb_manifest_path)?;
+            .add(scarb_manifest_path, json)?;
         }
 
         for dep in &self.dependencies {
-            dep.add(scarb_manifest_path)?;
+            dep.add(scarb_manifest_path, json)?;
         }
 
         Ok(())
@@ -321,6 +325,7 @@ pub fn new(
         overwrite,
         template,
     }: NewArgs,
+    ui: &UI,
 ) -> Result<()> {
     ensure_scarb_available()?;
     if !overwrite {
@@ -353,7 +358,8 @@ pub fn new(
     if !scarb_manifest_path.is_file() {
         let mut cmd = ScarbCommand::new_with_stdio();
         cmd.current_dir(&project_path)
-            .args(["init", "--name", &name]);
+            .args(["init", "--name", &name])
+            .json(ui.is_json());
 
         if no_vcs {
             cmd.arg("--no-vcs");
@@ -372,7 +378,7 @@ pub fn new(
     }
 
     let template_config = TemplateManifestConfig::try_from(&template)?;
-    template_config.add_dependencies(&scarb_manifest_path)?;
+    template_config.add_dependencies(&scarb_manifest_path, ui.is_json())?;
     template_config.update_config(&scarb_manifest_path)?;
 
     let template_dir = get_template_dir(&template)?;
@@ -385,6 +391,7 @@ pub fn new(
         ScarbCommand::new_with_stdio()
             .manifest_path(scarb_manifest_path)
             .arg("fetch")
+            .json(ui.is_json())
             .run()
             .context("Failed to fetch created project")?;
     }

@@ -65,4 +65,9 @@ impl UI {
     pub fn output_format(&self) -> OutputFormat {
         self.output_format
     }
+
+    #[must_use]
+    pub fn is_json(&self) -> bool {
+        self.output_format == OutputFormat::Json
+    }
 }
