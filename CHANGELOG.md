@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Forge
 
+#### Added
+
+- JSON support for all `snforge` commands
+
 #### Changed
 
 - Fork cache file names no longer include the query and fragment of the fork URL, so secrets passed as query parameters (e.g. API keys) are not leaked into file names and the same node always maps to the same cache file.

@@ -1,0 +1,27 @@
+---
+source: crates/forge/tests/e2e/json_output.rs
+expression: nested_calls
+---
+[
+  {
+    "selector": "get_balance",
+    "trace_info": {
+      "contract_name": "HelloStarknet",
+      "nested_calls": []
+    }
+  },
+  {
+    "selector": "increase_balance",
+    "trace_info": {
+      "contract_name": "HelloStarknet",
+      "nested_calls": []
+    }
+  },
+  {
+    "selector": "get_balance",
+    "trace_info": {
+      "contract_name": "HelloStarknet",
+      "nested_calls": []
+    }
+  }
+]

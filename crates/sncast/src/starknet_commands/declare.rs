@@ -2,7 +2,7 @@ use anyhow::{Context, Result, anyhow};
 use clap::Args;
 use conversions::IntoConv;
 use conversions::padded_felt::PaddedFelt;
-use foundry_ui::{Message, OutputFormat, UI};
+use foundry_ui::{Message, UI};
 use scarb_metadata::PackageMetadata;
 use serde::Serialize;
 use shared::rpc::get_starknet_version;
@@ -114,7 +114,7 @@ pub async fn declare(
         &package,
         &BuildConfig {
             scarb_toml_path,
-            json: ui.output_format() == OutputFormat::Json,
+            json: ui.is_json(),
             profile: config.scarb_profile.clone(),
         },
         ui,

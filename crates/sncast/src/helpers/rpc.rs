@@ -74,12 +74,17 @@ impl RpcArgs {
 
 pub enum FreeProvider {
     Zan,
+    Pathfinder,
 }
 
 impl FreeProvider {
     #[must_use]
     pub fn semi_random() -> Self {
-        Self::Zan
+        if rand::random::<bool>() {
+            Self::Zan
+        } else {
+            Self::Pathfinder
+        }
     }
 
     #[must_use]
@@ -87,6 +92,10 @@ impl FreeProvider {
         match self {
             FreeProvider::Zan => Url::parse(&format!(
                 "https://api.zan.top/public/starknet-mainnet/rpc/{RPC_URL_VERSION}"
+            ))
+            .expect("Failed to parse URL"),
+            FreeProvider::Pathfinder => Url::parse(&format!(
+                "https://rpc.pathfinder.swmansion.com/mainnet/rpc/{RPC_URL_VERSION}"
             ))
             .expect("Failed to parse URL"),
         }
@@ -97,6 +106,10 @@ impl FreeProvider {
         match self {
             FreeProvider::Zan => Url::parse(&format!(
                 "https://api.zan.top/public/starknet-sepolia/rpc/{RPC_URL_VERSION}"
+            ))
+            .expect("Failed to parse URL"),
+            FreeProvider::Pathfinder => Url::parse(&format!(
+                "https://rpc.pathfinder.swmansion.com/testnet-sepolia/rpc/{RPC_URL_VERSION}"
             ))
             .expect("Failed to parse URL"),
         }
@@ -149,19 +162,26 @@ mod tests {
     use semver::Version;
     use shared::rpc::is_expected_version;
     use starknet_rust::providers::Provider;
+    use test_case::test_case;
 
-    #[tokio::test]
-    async fn test_mainnet_url_happy_case() {
-        let provider = get_provider(&Network::free_mainnet_rpc(&FreeProvider::Zan)).unwrap();
+    async fn assert_expected_spec_version(url: &Url) {
+        let provider = get_provider(url).unwrap();
         let spec_version = provider.spec_version().await.unwrap();
         assert!(is_expected_version(&Version::parse(&spec_version).unwrap()));
     }
 
+    #[test_case(FreeProvider::Zan; "zan")]
+    #[test_case(FreeProvider::Pathfinder; "pathfinder")]
     #[tokio::test]
-    async fn test_sepolia_url_happy_case() {
-        let provider = get_provider(&Network::free_sepolia_rpc(&FreeProvider::Zan)).unwrap();
-        let spec_version = provider.spec_version().await.unwrap();
-        assert!(is_expected_version(&Version::parse(&spec_version).unwrap()));
+    async fn test_mainnet_url_happy_case(provider: FreeProvider) {
+        assert_expected_spec_version(&Network::free_mainnet_rpc(&provider)).await;
+    }
+
+    #[test_case(FreeProvider::Zan; "zan")]
+    #[test_case(FreeProvider::Pathfinder; "pathfinder")]
+    #[tokio::test]
+    async fn test_sepolia_url_happy_case(provider: FreeProvider) {
+        assert_expected_spec_version(&Network::free_sepolia_rpc(&provider)).await;
     }
 
     #[tokio::test]
@@ -194,6 +214,8 @@ mod tests {
         };
 
         let url = rpc_args.get_url(&config).await.unwrap();
-        assert_eq!(url, Network::free_mainnet_rpc(&FreeProvider::Zan).clone());
+        let expected = [FreeProvider::Zan, FreeProvider::Pathfinder]
+            .map(|provider| Network::free_mainnet_rpc(&provider));
+        assert!(expected.contains(&url));
     }
 }
