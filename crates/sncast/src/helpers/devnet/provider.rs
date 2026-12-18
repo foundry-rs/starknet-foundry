@@ -4,6 +4,7 @@ use ::serde::{Deserialize, Serialize, de::DeserializeOwned};
 use anyhow::{Context, Error, ensure};
 use reqwest::Client;
 use serde_json::json;
+use starknet_rust::core::types::{BlockId, PriceUnit};
 use starknet_types_core::felt::Felt;
 use url::Url;
 
@@ -17,6 +18,9 @@ pub struct DevnetProvider {
 /// All Devnet-RPC methods as listed in the official docs.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub enum DevnetProviderMethod {
+    #[serde(rename = "devnet_getAccountBalance")]
+    GetAccountBalance,
+
     #[serde(rename = "devnet_getConfig")]
     GetConfig,
 
@@ -67,6 +71,24 @@ impl DevnetProvider {
         }
     }
 
+    /// Fetches an account's balance. Devnet defaults to FRI and the latest block.
+    pub async fn get_account_balance(
+        &self,
+        address: Felt,
+        unit: Option<PriceUnit>,
+        block_id: Option<BlockId>,
+    ) -> Result<AccountBalanceResponse, Error> {
+        self.send_request(
+            DevnetProviderMethod::GetAccountBalance,
+            AccountBalanceParams {
+                address,
+                unit,
+                block_id,
+            },
+        )
+        .await
+    }
+
     /// Fetches the current Devnet configuration.
     pub async fn get_config(&self) -> Result<Config, Error> {
         self.send_request(DevnetProviderMethod::GetConfig, json!({}))
@@ -101,6 +123,22 @@ impl DevnetProvider {
         );
         Ok(())
     }
+}
+
+#[derive(Serialize)]
+struct AccountBalanceParams {
+    address: Felt,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unit: Option<PriceUnit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    block_id: Option<BlockId>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct AccountBalanceResponse {
+    /// The balance in the smallest unit, encoded as a decimal string.
+    pub amount: String,
+    pub unit: PriceUnit,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
