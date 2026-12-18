@@ -45,6 +45,7 @@ mod tests_cairo_u96 {
 
     #[test_case("" ; "empty string")]
     #[test_case("not_a_number" ; "invalid string")]
+    #[test_case("0x+1" ; "plus sign after hex prefix")]
     fn test_invalid_input(input: &str) {
         assert!(matches!(
             CairoU96::from_str(input),
