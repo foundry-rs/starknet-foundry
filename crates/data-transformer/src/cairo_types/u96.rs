@@ -41,7 +41,12 @@ impl FromStr for CairoU96 {
         let is_hex = input.starts_with("0x") || input.contains(|c: char| c.is_alphabetic());
 
         let number = if is_hex {
-            u128::from_str_radix(input.strip_prefix("0x").unwrap_or(input), 16)
+            let digits = input
+                .strip_prefix("0x")
+                .filter(|s| !s.starts_with(['+', '-'])) // reject "0x+1"
+                .unwrap_or(input);
+
+            u128::from_str_radix(digits, 16)
         } else {
             u128::from_str(input)
         }
