@@ -132,7 +132,7 @@ Can only be used with `--sierra-file`.
 Optional.
 
 Block identifier on which class of declared contract should be fetched.
-Possible values: `pre_confirmed`, `latest`, block hash (0x prefixed string), and block number (u64).
+Possible values: `pre_confirmed`, `latest`, `l1_accepted`, block hash (0x prefixed string), and block number (u64).
 `latest` is used as a default value.
 
 Can only be used with `--class-hash`.

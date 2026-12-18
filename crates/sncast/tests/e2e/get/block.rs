@@ -239,10 +239,7 @@ async fn test_invalid_block_id() {
 
     assert_stderr_contains(
         output,
-        indoc! {r"
-        Command: get block
-        Error: Incorrect value passed for block_id = invalid_block. Possible values are `pre_confirmed`, `latest`, block hash (hex) and block number (u64)
-        "},
+        "error: Incorrect value passed for block_id = invalid_block. Possible values are `pre_confirmed`, `latest`, `l1_accepted`, block hash (hex) and block number (u64)",
     );
 }
 
@@ -260,4 +257,13 @@ async fn test_nonexistent_block() {
         ",
         },
     );
+}
+
+#[tokio::test]
+async fn test_l1_accepted_block_id() {
+    let args = vec!["get", "block", "l1_accepted", "--url", URL];
+    let snapbox = runner(&args);
+    let output = snapbox.assert().success();
+
+    assert_stdout_contains(output, "Status:[..]Accepted on L1");
 }

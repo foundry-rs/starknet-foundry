@@ -2,7 +2,7 @@ use crate::starknet_commands::utils::felt_or_id::ContractAddress;
 use anyhow::Result;
 use clap::Args;
 use foundry_ui::UI;
-use sncast::get_block_id;
+use sncast::helpers::block_id;
 use sncast::helpers::command::process_command_result;
 use sncast::helpers::configuration::CastConfig;
 use sncast::helpers::rpc::RpcArgs;
@@ -21,10 +21,8 @@ pub struct Nonce {
     pub contract_address: ContractAddress,
 
     /// Block identifier on which nonce should be fetched.
-    /// Possible values: `pre_confirmed`, `latest`, block hash (0x prefixed string)
-    /// and block number (u64)
     #[arg(short, long, default_value = "pre_confirmed")]
-    pub block_id: String,
+    pub block_id: block_id::BlockId,
 
     #[command(flatten)]
     pub rpc: RpcArgs,
@@ -32,7 +30,7 @@ pub struct Nonce {
 
 pub async fn nonce(nonce: Nonce, config: CastConfig, ui: &UI) -> Result<ExitCode> {
     let contract_address = nonce.contract_address.resolve(&config)?;
-    let block_id = get_block_id(&nonce.block_id)?;
+    let block_id = nonce.block_id.into();
 
     let provider = nonce.rpc.get_provider(&config, ui).await?;
 

@@ -42,8 +42,7 @@ use sncast::response::explorer_link::block_explorer_link_if_allowed;
 use sncast::response::transformed_call::transform_response;
 use sncast::response::ui::UIExt;
 use sncast::{
-    PartialWaitParams, WaitForTx, get_account, get_block_id, get_class_hash_by_address,
-    get_contract_class,
+    PartialWaitParams, WaitForTx, get_account, get_class_hash_by_address, get_contract_class,
 };
 use starknet_commands::ledger::{self, Ledger};
 use starknet_commands::verify::Verify;
@@ -539,7 +538,6 @@ async fn run_async_command(mut cli: Cli, config: CastConfig, ui: &UI) -> Result<
         }) => {
             let selector = get_selector_from_name(&function)
                 .context("Failed to convert entry point selector to FieldElement")?;
-            let block_id = get_block_id(&block_id)?;
             let contract_address = contract_address.resolve(&config)?;
             let Arguments {
                 calldata,

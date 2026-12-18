@@ -4,8 +4,8 @@ use anyhow::{Context, Result};
 use clap::Args;
 use foundry_ui::UI;
 use sncast::{
-    get_block_id, get_class_hash_by_address,
-    helpers::{command::process_command_result, configuration::CastConfig, rpc::RpcArgs},
+    get_class_hash_by_address,
+    helpers::{block_id, command::process_command_result, configuration::CastConfig, rpc::RpcArgs},
     response::{
         errors::{StarknetCommandError, handle_starknet_command_error},
         explorer_link::block_explorer_link_if_allowed,
@@ -26,10 +26,8 @@ pub struct Class {
     pub rpc: RpcArgs,
 
     /// Block identifier from which class should be fetched
-    /// Possible values: `pre_confirmed`, `latest`, block hash (0x prefixed string)
-    /// and block number (u64)
     #[arg(short, long, default_value = "pre_confirmed")]
-    pub block_id: String,
+    pub block_id: block_id::BlockId,
 
     #[command(flatten)]
     pub identifier: ClassIdentifier,
@@ -93,7 +91,7 @@ impl ClassIdentifier {
 }
 
 pub async fn class(args: Class, config: CastConfig, ui: &UI) -> Result<ExitCode> {
-    let block_id = get_block_id(&args.block_id)?;
+    let block_id = args.block_id.into();
     let provider = args.rpc.get_provider(&config, ui).await?;
 
     let result = args
