@@ -7,6 +7,7 @@ use camino::Utf8PathBuf;
 use cheatnet::forking::cache::cache_file_path_from_fork_config;
 use forge_runner::build_trace_data::TRACE_DIR;
 use indoc::{formatdoc, indoc};
+use serde_json::{Value, json};
 use shared::cache::DEFAULT_CACHE_DIR;
 use shared::test_utils::node_url::testnet_node_url;
 use shared::test_utils::output_assert::assert_stdout_contains;
@@ -317,6 +318,47 @@ fn block_numbers_save_trace_data() {
                 .exists()
         );
     }
+}
+
+#[test]
+fn block_numbers_json() {
+    let temp = setup_block_numbers_package();
+    let name = "forking_integrationtest::block_numbers::per_block_fails";
+
+    let output = test_runner(&temp)
+        .args(["--json", "--exact", name])
+        .assert()
+        .code(1);
+
+    let messages: Vec<Value> = output
+        .get_output()
+        .stdout
+        .split(|&byte| byte == b'\n')
+        .filter_map(|line| serde_json::from_slice(line).ok())
+        .collect();
+
+    // Each block is reported as a separate result under the name of the test
+    let results: Vec<_> = messages
+        .iter()
+        .filter(|message| message["name"] == name)
+        .map(|result| (result["block_number"].clone(), result["status"].clone()))
+        .collect();
+    assert_eq!(
+        results.len(),
+        2,
+        "Expected a result per block, got: {messages:#?}"
+    );
+    assert!(results.contains(&(json!(54060), json!("passed"))));
+    assert!(results.contains(&(json!(54061), json!("failed"))));
+
+    let failed_tests = messages
+        .iter()
+        .find_map(|message| message.get("failed_tests"))
+        .expect("Missing JSON failed tests");
+    assert_eq!(
+        failed_tests,
+        &json!([{ "name": name, "block_number": 54061 }])
+    );
 }
 
 fn setup_block_numbers_package() -> TempDir {

@@ -61,12 +61,18 @@ fn ensure_debugger_supported(
     tests: &TestTargetWithResolvedConfig,
     forge_config: &ForgeConfig,
 ) -> Result<()> {
+    if !forge_config.test_runner_config.launch_debugger {
+        return Ok(());
+    }
+
+    // Only need to know whether there is more than one, so stop counting at 2
     let forked_blocks_count = tests
         .test_cases
         .iter()
         .filter(|case| case.block_number.is_some())
+        .take(2)
         .count();
-    if forge_config.test_runner_config.launch_debugger && forked_blocks_count > 1 {
+    if forked_blocks_count > 1 {
         bail!("--launch-debugger is not supported for tests forking multiple blocks");
     }
     Ok(())

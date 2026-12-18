@@ -131,8 +131,13 @@ pub struct OverriddenForEachBlockForkConfig {
 
 #[derive(Debug, Clone, CairoDeserialize, PartialEq)]
 pub enum RawForkConfig {
+    /// `#[fork(url: ..., block_number: ...)]` (or `block_hash` / `block_tag`), the fork is fully
+    /// defined in the attribute.
     Inline(InlineForkConfig),
+    /// `#[fork("<name>")]`, the fork is defined in `Scarb.toml` under the given name.
     Named(ByteArray),
+    /// `#[fork("<name>", block_number: ...)]` (or `block_hash` / `block_tag`), the fork from
+    /// `Scarb.toml` with its block overridden.
     Overridden(OverriddenForkConfig),
     /// `#[fork(url: ..., block_numbers: [...])]`, the test runs once per block.
     InlineForEachBlock(InlineForEachBlockForkConfig),
