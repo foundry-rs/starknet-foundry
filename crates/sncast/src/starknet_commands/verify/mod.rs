@@ -2,7 +2,6 @@ use crate::starknet_commands::utils::felt_or_id::{ClassHash, ContractAddress};
 use anyhow::{Context, Result, anyhow, bail};
 use camino::Utf8PathBuf;
 use clap::{Args, ValueEnum};
-use foundry_ui::OutputFormat;
 use foundry_ui::UI;
 use promptly::prompt_default;
 use scarb_metadata::PackageMetadata;
@@ -18,7 +17,7 @@ use sncast::helpers::scarb_utils::{
 };
 use sncast::response::errors::StarknetCommandError;
 use sncast::response::ui::UIExt;
-use sncast::response::verify::VerifyResponse;
+use sncast::response::verify::{UploadedFiles, VerifyResponse};
 use starknet_rust::providers::jsonrpc::{HttpTransport, JsonRpcClient};
 use std::fmt;
 use std::process::ExitCode;
@@ -152,7 +151,7 @@ fn resolve_and_validate_contract_name(
         package,
         &BuildConfig {
             scarb_toml_path: package.manifest_path.clone(),
-            json: ui.output_format() == OutputFormat::Json,
+            json: ui.is_json(),
             profile,
         },
         ui,
@@ -175,12 +174,12 @@ fn display_files_and_confirm(
     confirm_verification: bool,
     ui: &UI,
 ) -> Result<()> {
-    // Display files that will be uploaded
-    // TODO(#3960) JSON output support
-    ui.print_notification("The following files will be uploaded to verifier:".to_string());
-    for file_path in files_to_display {
-        ui.print_notification(file_path);
+    if !confirm_verification && ui.is_json() {
+        bail!("--confirm-verification is required with --json")
     }
+
+    // Display files that will be uploaded
+    ui.print_notification(UploadedFiles(files_to_display));
 
     // Ask for confirmation after showing files
     if !confirm_verification {
@@ -265,8 +264,7 @@ pub async fn verify_contract(
 
             // Gather and format files for display
             let files = starkloupe.gather_files()?;
-            let files_to_display: Vec<String> =
-                files.iter().map(|(path, _)| format!("  {path}")).collect();
+            let files_to_display: Vec<String> = files.into_iter().map(|(path, _)| path).collect();
 
             // Display files and confirm
             display_files_and_confirm(
@@ -286,8 +284,7 @@ pub async fn verify_contract(
 
             // Gather and format files for display
             let (_, files) = voyager.gather_files(common.test_files)?;
-            let files_to_display: Vec<String> =
-                files.keys().map(|name| format!("  {name}")).collect();
+            let files_to_display: Vec<String> = files.into_keys().collect();
 
             // Display files and confirm
             display_files_and_confirm(

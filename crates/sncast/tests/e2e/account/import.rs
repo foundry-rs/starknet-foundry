@@ -1,24 +1,22 @@
 use crate::helpers::constants::{
-    DEVNET_OZ_CLASS_HASH_CAIRO_0, DEVNET_OZ_CLASS_HASH_CAIRO_1, DEVNET_PREDEPLOYED_ACCOUNT_ADDRESS,
-    URL,
+    ACCOUNT_FILE_PATH, DEVNET_OZ_CLASS_HASH_CAIRO_0, DEVNET_PREDEPLOYED_ACCOUNT_ADDRESS, URL,
 };
+use crate::helpers::insta::set_snapshot_suffix;
 use crate::helpers::runner::runner;
 use camino::Utf8PathBuf;
 use configuration::CONFIG_FILENAME;
 use configuration::test_utils::copy_config_to_tempdir;
-use conversions::string::IntoHexStr;
 use indoc::{formatdoc, indoc};
-use serde_json::json;
 use shared::test_utils::output_assert::{assert_stderr_contains, assert_stdout_contains};
 use std::fs::{self, File};
 use tempfile::tempdir;
 use test_case::test_case;
 
-#[test_case("oz", "open_zeppelin"; "oz_account_type")]
-#[test_case("ready", "ready"; "ready_account_type")]
-#[test_case("braavos", "braavos"; "braavos_account_type")]
+#[test_case("oz"; "open_zeppelin")]
+#[test_case("ready"; "ready")]
+#[test_case("braavos"; "braavos")]
 #[tokio::test]
-pub async fn test_happy_case(input_account_type: &str, saved_type: &str) {
+pub async fn test_happy_case(input_account_type: &str) {
     let tempdir = tempdir().expect("Unable to create a temporary directory");
     let accounts_file = "accounts.json";
 
@@ -51,25 +49,9 @@ pub async fn test_happy_case(input_account_type: &str, saved_type: &str) {
 
     let contents = fs::read_to_string(tempdir.path().join(accounts_file))
         .expect("Unable to read created file");
-    let contents_json: serde_json::Value = serde_json::from_str(&contents).unwrap();
-    assert_eq!(
-        contents_json,
-        json!(
-            {
-                "alpha-sepolia": {
-                  "my_account_import": {
-                    "address": "0x123",
-                    "class_hash": DEVNET_OZ_CLASS_HASH_CAIRO_0,
-                    "deployed": false,
-                    "legacy": true,
-                    "private_key": "0x456",
-                    "public_key": "0x5f679dacd8278105bd3b84a15548fe84079068276b0e84d6cc093eb5430f063",
-                    "type": saved_type
-                  }
-                }
-            }
-        )
-    );
+
+    set_snapshot_suffix!("{input_account_type}");
+    insta::assert_snapshot!(contents);
 }
 
 #[tokio::test]
@@ -98,25 +80,8 @@ pub async fn test_existent_account_address() {
 
     let contents = fs::read_to_string(tempdir.path().join(accounts_file))
         .expect("Unable to read created file");
-    let contents_json: serde_json::Value = serde_json::from_str(&contents).unwrap();
-    assert_eq!(
-        contents_json,
-        json!(
-            {
-                "alpha-sepolia": {
-                  "my_account_import": {
-                    "address": DEVNET_PREDEPLOYED_ACCOUNT_ADDRESS,
-                    "class_hash": &DEVNET_OZ_CLASS_HASH_CAIRO_1.into_hex_string(),
-                    "deployed": true,
-                    "legacy": false,
-                    "private_key": "0x456",
-                    "public_key": "0x5f679dacd8278105bd3b84a15548fe84079068276b0e84d6cc093eb5430f063",
-                    "type": "open_zeppelin"
-                  }
-                }
-            }
-        )
-    );
+
+    insta::assert_snapshot!(contents);
 }
 
 #[tokio::test]
@@ -213,10 +178,10 @@ pub async fn test_nonexistent_account_address() {
     "});
 }
 
-#[test_case("--url", URL; "with_url")]
-#[test_case("--network", "devnet"; "with_network")]
+#[test_case("--url", URL, "with_url"; "with_url")]
+#[test_case("--network", "devnet", "with_network"; "with_network")]
 #[tokio::test]
-pub async fn test_happy_case_add_profile(rpc_flag: &str, rpc_value: &str) {
+pub async fn test_happy_case_add_profile(rpc_flag: &str, rpc_value: &str, case_name: &str) {
     let tempdir = tempdir().expect("Failed to create a temporary directory");
     let accounts_file = "accounts.json";
 
@@ -252,41 +217,17 @@ pub async fn test_happy_case_add_profile(rpc_flag: &str, rpc_value: &str) {
         output,
         format!("Add Profile:  Profile my_account_import successfully added to {config_path}"),
     );
-    let current_dir_utf8 = Utf8PathBuf::try_from(tempdir.path().to_path_buf()).unwrap();
 
-    let contents = fs::read_to_string(current_dir_utf8.join(accounts_file))
+    let accounts_contents = fs::read_to_string(tempdir.path().join(accounts_file))
         .expect("Unable to read created file");
-    let contents_json: serde_json::Value = serde_json::from_str(&contents).unwrap();
-    assert_eq!(
-        contents_json,
-        json!(
-            {
-                "alpha-sepolia": {
-                  "my_account_import": {
-                    "address": "0x1",
-                    "class_hash": DEVNET_OZ_CLASS_HASH_CAIRO_0,
-                    "deployed": false,
-                    "private_key": "0x2",
-                    "public_key": "0x759ca09377679ecd535a81e83039658bf40959283187c654c5416f439403cf5",
-                    "legacy": true,
-                    "type": "open_zeppelin"
-                  }
-                }
-            }
-        )
-    );
-
-    let contents = fs::read_to_string(current_dir_utf8.join("snfoundry.toml"))
+    let config_contents = fs::read_to_string(tempdir.path().join("snfoundry.toml"))
         .expect("Unable to read snfoundry.toml");
-    let expected_lines = [
-        "[sncast.my_account_import]",
-        &format!("{} = \"{}\"", rpc_flag.trim_start_matches("--"), rpc_value),
-        "account = \"my_account_import\"",
-        "accounts-file = \"accounts.json\"",
-    ];
-    let expected_block = expected_lines.join("\n");
 
-    assert!(contents.contains(&expected_block));
+    set_snapshot_suffix!("{case_name}_accounts.json");
+    insta::assert_snapshot!(accounts_contents);
+
+    set_snapshot_suffix!("{case_name}_snfoundry.toml");
+    insta::assert_snapshot!(config_contents);
 }
 
 #[tokio::test]
@@ -321,25 +262,8 @@ pub async fn test_detect_deployed() {
 
     let contents = fs::read_to_string(tempdir.path().join(accounts_file))
         .expect("Unable to read created file");
-    let contents_json: serde_json::Value = serde_json::from_str(&contents).unwrap();
-    assert_eq!(
-        contents_json,
-        json!(
-            {
-                "alpha-sepolia": {
-                  "my_account_import": {
-                    "address": DEVNET_PREDEPLOYED_ACCOUNT_ADDRESS,
-                    "class_hash": &DEVNET_OZ_CLASS_HASH_CAIRO_1.into_hex_string(),
-                    "deployed": true,
-                    "private_key": "0x5",
-                    "public_key": "0x788435d61046d3eec54d77d25bd194525f4fa26ebe6575536bc6f656656b74c",
-                    "legacy": false,
-                    "type": "open_zeppelin"
-                  }
-                }
-            }
-        )
-    );
+
+    insta::assert_snapshot!(contents);
 }
 
 #[tokio::test]
@@ -403,25 +327,8 @@ pub async fn test_private_key_from_file() {
 
     let contents = fs::read_to_string(temp_dir.path().join(accounts_file))
         .expect("Unable to read created file");
-    let contents_json: serde_json::Value = serde_json::from_str(&contents).unwrap();
-    assert_eq!(
-        contents_json,
-        json!(
-            {
-                "alpha-sepolia": {
-                  "my_account_import": {
-                    "address": "0x123",
-                    "deployed": false,
-                    "legacy": true,
-                    "private_key": "0x456",
-                    "public_key": "0x5f679dacd8278105bd3b84a15548fe84079068276b0e84d6cc093eb5430f063",
-                    "class_hash": DEVNET_OZ_CLASS_HASH_CAIRO_0,
-                    "type": "open_zeppelin"
-                  }
-                }
-            }
-        )
-    );
+
+    insta::assert_snapshot!(contents);
 }
 
 #[tokio::test]
@@ -555,25 +462,55 @@ pub async fn test_private_key_as_int_in_file() {
 
     let contents = fs::read_to_string(temp_dir.path().join(accounts_file))
         .expect("Unable to read created file");
-    let contents_json: serde_json::Value = serde_json::from_str(&contents).unwrap();
-    assert_eq!(
-        contents_json,
-        json!(
-            {
-                "alpha-sepolia": {
-                  "my_account_import": {
-                    "address": DEVNET_PREDEPLOYED_ACCOUNT_ADDRESS,
-                    "deployed": true,
-                    "legacy": false,
-                    "private_key": "0x456",
-                    "public_key": "0x5f679dacd8278105bd3b84a15548fe84079068276b0e84d6cc093eb5430f063",
-                    "class_hash": &DEVNET_OZ_CLASS_HASH_CAIRO_1.into_hex_string(),
-                    "type": "open_zeppelin"
-                  }
-                }
-            }
-        )
+
+    insta::assert_snapshot!(contents);
+}
+
+#[test_case(false; "absent_accounts_file")]
+#[test_case(true; "existing_v1_accounts_file")]
+#[tokio::test]
+pub async fn test_profile_already_exists(existing_accounts: bool) {
+    let tempdir = copy_config_to_tempdir("tests/data/files/snfoundry_correct.toml", None);
+    let accounts_path = tempdir.path().join("accounts.json");
+    let config_path = tempdir.path().join("snfoundry.toml");
+    if existing_accounts {
+        fs::copy(crate::helpers::constants::ACCOUNT_FILE_PATH, &accounts_path).unwrap();
+    }
+    let accounts_before = fs::read(&accounts_path).ok();
+    let config_before = fs::read(&config_path).unwrap();
+
+    let output = runner(&[
+        "--accounts-file",
+        "accounts.json",
+        "account",
+        "import",
+        "--url",
+        URL,
+        "--name",
+        "my_account_import",
+        "--address",
+        DEVNET_PREDEPLOYED_ACCOUNT_ADDRESS,
+        "--private-key",
+        "0x456",
+        "--type",
+        "oz",
+        "--add-profile",
+        "default",
+    ])
+    .current_dir(tempdir.path())
+    .assert()
+    .failure();
+
+    assert_stderr_contains(
+        output,
+        indoc! {r"
+        Command: account import
+        Error: Failed to add profile = default to the snfoundry.toml. Profile already exists
+        "},
     );
+    assert_eq!(fs::read(&accounts_path).ok(), accounts_before);
+    assert_eq!(fs::read(&config_path).unwrap(), config_before);
+    assert!(!tempdir.path().join("accounts.json.v1.bak").exists());
 }
 
 #[tokio::test]
@@ -657,26 +594,8 @@ pub async fn test_happy_case_valid_address_computation() {
 
     let contents = fs::read_to_string(tempdir.path().join(accounts_file))
         .expect("Unable to read created file");
-    let contents_json: serde_json::Value = serde_json::from_str(&contents).unwrap();
-    assert_eq!(
-        contents_json,
-        json!(
-            {
-                "alpha-sepolia": {
-                  "my_account_import": {
-                    "address": "0x3d8e70d1cbeca6eed8d4cf58fe812b24e741112730903dc91486afe9a5130cc",
-                    "class_hash": DEVNET_OZ_CLASS_HASH_CAIRO_0,
-                    "deployed": false,
-                    "salt": "0x3",
-                    "legacy": true,
-                    "private_key": "0x2",
-                    "public_key": "0x759ca09377679ecd535a81e83039658bf40959283187c654c5416f439403cf5",
-                    "type": "open_zeppelin"
-                  }
-                }
-            }
-        )
-    );
+
+    insta::assert_snapshot!(contents);
 }
 
 #[tokio::test]
@@ -746,25 +665,6 @@ pub async fn test_happy_case_default_name_generation() {
         "alpha-sepolia",
     ];
 
-    let account_info = json!({
-      "address": "0x123",
-      "class_hash": DEVNET_OZ_CLASS_HASH_CAIRO_0,
-      "deployed": false,
-      "legacy": true,
-      "private_key": "0x456",
-      "public_key": "0x5f679dacd8278105bd3b84a15548fe84079068276b0e84d6cc093eb5430f063",
-      "type": "open_zeppelin"
-    });
-
-    let mut all_accounts_content = serde_json::Value::Object(serde_json::Map::new());
-    all_accounts_content["alpha-sepolia"]["account-1"] = account_info.clone();
-    all_accounts_content["alpha-sepolia"]["account-2"] = account_info.clone();
-    all_accounts_content["alpha-sepolia"]["account-3"] = account_info.clone();
-
-    let mut accounts_content_after_delete = serde_json::Value::Object(serde_json::Map::new());
-    accounts_content_after_delete["alpha-sepolia"]["account-1"] = account_info.clone();
-    accounts_content_after_delete["alpha-sepolia"]["account-3"] = account_info.clone();
-
     for i in 0..3 {
         let snapbox = runner(&import_args).current_dir(tempdir.path());
         snapbox.assert().stdout_eq(formatdoc! {r"
@@ -776,12 +676,13 @@ pub async fn test_happy_case_default_name_generation() {
 
     let contents = fs::read_to_string(tempdir.path().join(accounts_file))
         .expect("Unable to read created file");
-    let contents_json: serde_json::Value = serde_json::from_str(&contents).unwrap();
 
-    assert_eq!(contents_json, all_accounts_content);
+    set_snapshot_suffix!("1_import");
+    insta::assert_snapshot!(contents);
 
     let snapbox = runner(&delete_args).current_dir(tempdir.path()).stdin("Y");
     snapbox.assert().success().stdout_eq(indoc! {r"
+        [WARNING] Network name `alpha-sepolia` is deprecated, use `--chain-id SN_SEPOLIA` instead
         Success: Account deleted
 
         Account successfully removed
@@ -789,9 +690,9 @@ pub async fn test_happy_case_default_name_generation() {
 
     let contents = fs::read_to_string(tempdir.path().join(accounts_file))
         .expect("Unable to read created file");
-    let contents_json: serde_json::Value = serde_json::from_str(&contents).unwrap();
 
-    assert_eq!(contents_json, accounts_content_after_delete);
+    set_snapshot_suffix!("2_delete");
+    insta::assert_snapshot!(contents);
 
     let snapbox = runner(&import_args).current_dir(tempdir.path());
     snapbox.assert().stdout_eq(indoc! {r"
@@ -802,9 +703,9 @@ pub async fn test_happy_case_default_name_generation() {
 
     let contents = fs::read_to_string(tempdir.path().join(accounts_file))
         .expect("Unable to read created file");
-    let contents_json: serde_json::Value = serde_json::from_str(&contents).unwrap();
 
-    assert_eq!(contents_json, all_accounts_content);
+    set_snapshot_suffix!("3_import");
+    insta::assert_snapshot!(contents);
 }
 
 #[tokio::test]
@@ -837,25 +738,8 @@ pub async fn test_import_with_address_alias() {
 
     let contents = fs::read_to_string(tempdir.path().join(accounts_file))
         .expect("Unable to read created file");
-    let contents_json: serde_json::Value = serde_json::from_str(&contents).unwrap();
-    assert_eq!(
-        contents_json,
-        json!(
-            {
-                "alpha-sepolia": {
-                  "my_account_import": {
-                    "address": "0xcd8f9ab31324bb93251837e4efb4223ee195454f6304fcfcb277e277653008",
-                    "class_hash": "0x2a09379665a749e609b4a8459c86fe954566a6beeaddd0950e43f6c700ed321",
-                    "deployed": true,
-                    "legacy": false,
-                    "private_key": "0x456",
-                    "public_key": "0x5f679dacd8278105bd3b84a15548fe84079068276b0e84d6cc093eb5430f063",
-                    "type": "open_zeppelin"
-                  }
-                }
-            }
-        )
-    );
+
+    insta::assert_snapshot!(contents);
 }
 
 #[tokio::test]
@@ -890,25 +774,8 @@ pub async fn test_import_with_class_hash_alias() {
 
     let contents = fs::read_to_string(tempdir.path().join(accounts_file))
         .expect("Unable to read created file");
-    let contents_json: serde_json::Value = serde_json::from_str(&contents).unwrap();
-    assert_eq!(
-        contents_json,
-        json!(
-            {
-                "alpha-sepolia": {
-                  "my_account_import": {
-                    "address": "0x123",
-                    "class_hash": "0x2a09379665a749e609b4a8459c86fe954566a6beeaddd0950e43f6c700ed321",
-                    "deployed": false,
-                    "legacy": false,
-                    "private_key": "0x456",
-                    "public_key": "0x5f679dacd8278105bd3b84a15548fe84079068276b0e84d6cc093eb5430f063",
-                    "type": "open_zeppelin"
-                  }
-                }
-            }
-        )
-    );
+
+    insta::assert_snapshot!(contents);
 }
 
 #[tokio::test]
@@ -1005,4 +872,142 @@ pub async fn test_use_url_from_config() {
         .current_dir(temp_dir.path());
 
     snapbox.assert().success();
+}
+
+#[tokio::test]
+async fn native_keystore_import_persists_absolute_invocation_path() {
+    use sncast::signers::KeystoreFile;
+    use starknet_types_core::felt::Felt;
+
+    let directory = tempdir().unwrap();
+    let cwd = Utf8PathBuf::try_from(directory.path().canonicalize().unwrap()).unwrap();
+    let key = cwd.join("keys/alice.json");
+    KeystoreFile::create(&key, Felt::ONE, "secret").unwrap();
+    let original_key = fs::read(&key).unwrap();
+    runner(&[
+        "--accounts-file",
+        "registry/accounts.json",
+        "account",
+        "import",
+        "--url",
+        URL,
+        "--name",
+        "alice",
+        "--address",
+        "0x123",
+        "--class-hash",
+        DEVNET_OZ_CLASS_HASH_CAIRO_0,
+        "--type",
+        "oz",
+        "--keystore",
+        "keys/alice.json",
+        "--keystore-password-env",
+        "NATIVE_KEY_PASSWORD",
+        "--silent",
+    ])
+    .current_dir(&cwd)
+    .env_remove("SNCAST_KEYSTORE_PASSWORD")
+    .env("NATIVE_KEY_PASSWORD", "secret")
+    .stdin("")
+    .assert()
+    .success();
+
+    let registry: serde_json::Value =
+        serde_json::from_slice(&fs::read(cwd.join("registry/accounts.json")).unwrap()).unwrap();
+    let signer = &registry["accounts"]["SN_SEPOLIA"]["alice"]["signer"];
+    assert_eq!(signer["path"], key.as_str());
+    assert_eq!(signer["password_env"], "NATIVE_KEY_PASSWORD");
+    assert_eq!(signer["type"], "keystore");
+    assert_eq!(fs::read(&key).unwrap(), original_key);
+}
+
+#[tokio::test]
+async fn native_keystore_import_does_not_fall_back_when_password_env_unset() {
+    use sncast::signers::KeystoreFile;
+    use starknet_types_core::felt::Felt;
+
+    let directory = tempdir().unwrap();
+    let cwd = Utf8PathBuf::try_from(directory.path().canonicalize().unwrap()).unwrap();
+    KeystoreFile::create(&cwd.join("alice.json"), Felt::ONE, "secret").unwrap();
+
+    let output = runner(&[
+        "--accounts-file",
+        "accounts.json",
+        "account",
+        "import",
+        "--url",
+        URL,
+        "--name",
+        "alice",
+        "--address",
+        "0x123",
+        "--class-hash",
+        DEVNET_OZ_CLASS_HASH_CAIRO_0,
+        "--type",
+        "oz",
+        "--keystore",
+        "alice.json",
+        "--keystore-password-env",
+        "NATIVE_KEY_PASSWORD",
+        "--silent",
+    ])
+    .current_dir(&cwd)
+    .env_remove("NATIVE_KEY_PASSWORD")
+    .env("SNCAST_KEYSTORE_PASSWORD", "secret")
+    .stdin("")
+    .assert()
+    .failure();
+
+    assert_stderr_contains(
+        output,
+        "Error: keystore password environment variable `NATIVE_KEY_PASSWORD` is not set; set it or use an interactive terminal",
+    );
+    assert!(!cwd.join("accounts.json").exists());
+}
+
+#[tokio::test]
+async fn keystore_import_rejects_taken_name_before_password_prompt() {
+    use sncast::signers::KeystoreFile;
+    use starknet_types_core::felt::Felt;
+
+    let directory = tempdir().unwrap();
+    let cwd = Utf8PathBuf::try_from(directory.path().canonicalize().unwrap()).unwrap();
+    fs::copy(ACCOUNT_FILE_PATH, cwd.join("accounts.json")).unwrap();
+    let accounts_before = fs::read(cwd.join("accounts.json")).unwrap();
+    KeystoreFile::create(&cwd.join("alice.json"), Felt::ONE, "secret").unwrap();
+
+    // No password is available, so reaching the password prompt would fail with a different error.
+    let output = runner(&[
+        "--accounts-file",
+        "accounts.json",
+        "account",
+        "import",
+        "--url",
+        URL,
+        "--name",
+        "user1",
+        "--address",
+        "0x123",
+        "--class-hash",
+        DEVNET_OZ_CLASS_HASH_CAIRO_0,
+        "--type",
+        "oz",
+        "--keystore",
+        "alice.json",
+        "--silent",
+    ])
+    .current_dir(&cwd)
+    .env_remove("SNCAST_KEYSTORE_PASSWORD")
+    .stdin("")
+    .assert()
+    .failure();
+
+    assert_stderr_contains(
+        output,
+        "Error: account `user1` already exists for chain ID `SN_SEPOLIA`",
+    );
+    assert_eq!(
+        fs::read(cwd.join("accounts.json")).unwrap(),
+        accounts_before
+    );
 }

@@ -30,7 +30,6 @@ use sncast::helpers::configuration::{
     CastConfig, CliConfigOpts, ConfigScope, MaybeConfig, PartialCastConfig, warn_unknown_keys,
 };
 use sncast::helpers::fee::FeeParams;
-use sncast::helpers::output_format::output_format_from_json_flag;
 use sncast::helpers::scarb_utils::{
     BuildConfig, assert_manifest_path_exists, build_and_load_artifacts, get_package_metadata,
 };
@@ -44,7 +43,7 @@ use sncast::response::transformed_call::transform_response;
 use sncast::response::ui::UIExt;
 use sncast::{
     PartialWaitParams, WaitForTx, get_account, get_block_id, get_class_hash_by_address,
-    get_contract_class, with_account,
+    get_contract_class,
 };
 use starknet_commands::ledger::{self, Ledger};
 use starknet_commands::verify::Verify;
@@ -98,19 +97,13 @@ struct Cli {
     #[arg(short, long)]
     profile: Option<String>,
 
-    /// Account to be used for contract declaration;
-    /// When using keystore (`--keystore`), this should be a path to account file
-    /// When using accounts file, this should be an account name
+    /// Account name to use
     #[arg(short = 'a', long)]
     account: Option<String>,
 
     /// Path to the file holding accounts info
     #[arg(short = 'f', long = "accounts-file")]
     accounts_file_path: Option<Utf8PathBuf>,
-
-    /// Path to keystore file; if specified, --account should be a path to starkli JSON account file
-    #[arg(short, long)]
-    keystore: Option<Utf8PathBuf>,
 
     /// Scarb profile for building contracts (e.g. release, dev)
     #[arg(long)]
@@ -141,7 +134,6 @@ impl Cli {
     pub fn to_partial_config(&self) -> Result<PartialCastConfig> {
         let config = PartialCastConfig {
             account: self.account.clone(),
-            keystore: self.keystore.clone(),
             accounts_file: self.accounts_file_path.clone(),
             wait_params: Some(PartialWaitParams {
                 timeout: self.wait_timeout,
@@ -287,7 +279,7 @@ fn main() -> ExitCode {
     let cli = Cli::from_arg_matches(&matches)
         .expect("should always be possible to reconstruct cli from its own matches");
 
-    let ui = UI::new(output_format_from_json_flag(cli.json));
+    let ui = UI::new(OutputFormat::from_json_flag(cli.json));
 
     let command_name = command_path(&matches);
 
@@ -351,7 +343,8 @@ fn resolve_fee_args(command: &mut Commands, config: &FeeParams) {
             account::Commands::Import(_)
             | account::Commands::Create(_)
             | account::Commands::Delete(_)
-            | account::Commands::List(_) => return,
+            | account::Commands::List(_)
+            | account::Commands::Migrate(_) => return,
         },
         Commands::Get(_)
         | Commands::Call(_)
@@ -442,23 +435,21 @@ async fn run_async_command(mut cli: Cli, config: CastConfig, ui: &UI) -> Result<
                     nonce,
                 };
 
-                let declare_result = with_account!(&account, |account| {
-                    declare_with_artifacts(
-                        contract_definition,
-                        casm_contract_definition,
-                        common_args,
-                        no_abi,
-                        account,
-                        WaitForTx {
-                            wait: true,
-                            wait_params: wait_config.wait_params,
-                            show_ui_outputs: wait_config.wait,
-                        },
-                        true,
-                        ui,
-                    )
-                    .await
-                })
+                let declare_result = declare_with_artifacts(
+                    contract_definition,
+                    casm_contract_definition,
+                    common_args,
+                    no_abi,
+                    &account,
+                    WaitForTx {
+                        wait: true,
+                        wait_params: wait_config.wait_params,
+                        show_ui_outputs: wait_config.wait,
+                    },
+                    true,
+                    ui,
+                )
+                .await
                 .map_err(handle_starknet_command_error);
 
                 // Increment nonce after successful declare if it was explicitly provided
@@ -503,21 +494,19 @@ async fn run_async_command(mut cli: Cli, config: CastConfig, ui: &UI) -> Result<
             };
             let calldata = arguments.try_into_calldata(&abi, &selector, &config)?;
 
-            let result = with_account!(&account, |account| {
-                starknet_commands::deploy::deploy(
-                    class_hash,
-                    &calldata,
-                    deploy.common.salt,
-                    deploy.common.unique,
-                    fee_args,
-                    dry_run_args,
-                    nonce,
-                    account,
-                    wait_config,
-                    ui,
-                )
-                .await
-            })
+            let result = starknet_commands::deploy::deploy(
+                class_hash,
+                &calldata,
+                deploy.common.salt,
+                deploy.common.unique,
+                fee_args,
+                dry_run_args,
+                nonce,
+                &account,
+                wait_config,
+                ui,
+            )
+            .await
             .map_err(handle_starknet_command_error);
 
             let result = if let Some(declare_response) = declare_response {
@@ -642,21 +631,19 @@ async fn run_async_command(mut cli: Cli, config: CastConfig, ui: &UI) -> Result<
                 )?
             };
 
-            let result = with_account!(&account, |account| {
-                starknet_commands::invoke::invoke(
-                    contract_address,
-                    calldata,
-                    nonce,
-                    fee_args,
-                    dry_run_args,
-                    proof_args,
-                    selector,
-                    account,
-                    wait_config,
-                    ui,
-                )
-                .await
-            })
+            let result = starknet_commands::invoke::invoke(
+                contract_address,
+                calldata,
+                nonce,
+                fee_args,
+                dry_run_args,
+                proof_args,
+                selector,
+                &account,
+                wait_config,
+                ui,
+            )
+            .await
             .map_err(handle_starknet_command_error);
 
             let block_explorer_link =

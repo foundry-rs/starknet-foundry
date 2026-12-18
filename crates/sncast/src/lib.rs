@@ -1,20 +1,18 @@
 use std::num::{NonZeroU8, NonZeroU16};
 
-use crate::helpers::account::{check_account_exists, get_account_from_devnet, is_devnet_account};
+use crate::helpers::account::{check_account_exists, is_devnet_account};
 use crate::helpers::configuration::CastConfig;
 use crate::helpers::constants::{DEFAULT_ACCOUNTS_FILE, WAIT_RETRY_INTERVAL, WAIT_TIMEOUT};
 use crate::helpers::rpc::RpcArgs;
 use crate::response::errors::SNCastProviderError;
 use anyhow::{Context, Error, Result, anyhow, bail, ensure};
-use camino::Utf8PathBuf;
 use clap::ValueEnum;
 use configuration::Override;
-use helpers::constants::{KEYSTORE_PASSWORD_ENV_VAR, UDC_ADDRESS};
+use helpers::constants::UDC_ADDRESS;
 use rand::RngCore;
 use rand::rngs::OsRng;
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::{Deserializer, Value};
+use serde_json::Value;
 use shared::rpc::create_rpc_client;
 use starknet_rust::accounts::{AccountFactory, AccountFactoryError};
 use starknet_rust::core::types::ExecutionResult;
@@ -33,57 +31,27 @@ use starknet_rust::{
         ProviderError::StarknetError,
         jsonrpc::{HttpTransport, JsonRpcClient},
     },
-    signers::{DerivationPath, LocalWallet, SigningKey},
 };
 use starknet_types_core::felt::Felt;
 use std::collections::HashMap;
 use std::fmt::Display;
-use std::str::FromStr;
 use std::thread::sleep;
 use std::time::Duration;
-use std::{env, fs};
 use thiserror::Error;
 use url::Url;
 
+pub mod accounts;
 pub mod helpers;
 pub mod response;
+pub mod signers;
 
-use crate::helpers::ledger;
 use crate::response::ui::UIExt;
+pub use accounts::AccountType;
 use conversions::byte_array::ByteArray;
 use foundry_ui::UI;
-pub use helpers::signer::{AccountVariant, SignerSource, SignerType};
-
-pub type NestedMap<T> = HashMap<String, HashMap<String, T>>;
-
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-#[serde(rename_all = "lowercase")]
-pub enum AccountType {
-    #[serde(rename = "open_zeppelin")]
-    OpenZeppelin,
-    #[serde(alias = "argent")] // backward compatibility with pre-rebranding account files
-    Ready,
-    Braavos,
-}
-
-impl FromStr for AccountType {
-    type Err = anyhow::Error;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "open_zeppelin" | "open-zeppelin" | "oz" => Ok(AccountType::OpenZeppelin),
-            "ready" => Ok(AccountType::Ready),
-            "braavos" => Ok(AccountType::Braavos),
-            account_type => Err(anyhow!("Invalid account type = {account_type}")),
-        }
-    }
-}
-
-impl Display for AccountType {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
-    }
-}
+pub use helpers::signer::SignerSource;
+use signers::RuntimeSigner;
+pub type RuntimeAccount<'a> = SingleOwnerAccount<&'a JsonRpcClient<HttpTransport>, RuntimeSigner>;
 
 pub const MAINNET: Felt =
     Felt::from_hex_unchecked(const_hex::const_encode::<7, true>(b"SN_MAIN").as_str());
@@ -121,22 +89,6 @@ impl TryFrom<Felt> for Network {
             bail!("Given network is neither Mainnet nor Sepolia")
         }
     }
-}
-
-#[derive(Deserialize, Serialize, Clone, Debug)]
-pub struct AccountData {
-    pub public_key: Felt,
-    pub address: Option<Felt>,
-    pub salt: Option<Felt>,
-    pub deployed: Option<bool>,
-    pub class_hash: Option<Felt>,
-    pub legacy: Option<bool>,
-
-    #[serde(default, rename(serialize = "type", deserialize = "type"))]
-    pub account_type: Option<AccountType>,
-
-    #[serde(flatten)]
-    pub signer_type: SignerType,
 }
 
 #[derive(Clone, Copy)]
@@ -258,37 +210,6 @@ pub async fn get_chain_id(provider: &JsonRpcClient<HttpTransport>) -> Result<Fel
         .context("Failed to fetch chain_id")
 }
 
-pub fn get_keystore_password(env_var: &str) -> std::io::Result<String> {
-    match env::var(env_var) {
-        Ok(password) => Ok(password),
-        _ => rpassword::prompt_password("Enter password: "),
-    }
-}
-
-#[must_use]
-pub fn chain_id_to_network_name(chain_id: Felt) -> String {
-    let decoded = decode_chain_id(chain_id);
-
-    match &decoded[..] {
-        "SN_MAIN" => "alpha-mainnet".into(),
-        "SN_SEPOLIA" => "alpha-sepolia".into(),
-        "SN_INTEGRATION_SEPOLIA" => "alpha-integration-sepolia".into(),
-        _ => decoded,
-    }
-}
-
-#[must_use]
-pub fn decode_chain_id(chain_id: Felt) -> String {
-    let non_zero_bytes: Vec<u8> = chain_id
-        .to_bytes_be()
-        .iter()
-        .copied()
-        .filter(|&byte| byte != 0)
-        .collect();
-
-    String::from_utf8(non_zero_bytes).unwrap_or_default()
-}
-
 pub async fn get_nonce(
     provider: &JsonRpcClient<HttpTransport>,
     block_id: &str,
@@ -308,11 +229,13 @@ pub async fn get_account<'a>(
     provider: &'a JsonRpcClient<HttpTransport>,
     rpc_args: &RpcArgs,
     ui: &UI,
-) -> Result<AccountVariant<'a>> {
+) -> Result<RuntimeAccount<'a>> {
     let chain_id = get_chain_id(provider).await?;
 
-    let network_name = chain_id_to_network_name(chain_id);
     let account = &config.account;
+    if account.is_empty() {
+        bail!("Account name not passed nor found in snfoundry.toml");
+    }
     let is_devnet_account = is_devnet_account(account);
 
     if is_devnet_account
@@ -324,81 +247,42 @@ pub async fn get_account<'a>(
         ));
     }
 
-    let accounts_file = &config.accounts_file;
+    let repository = accounts::AccountRepository::try_new(&config.accounts_file)?;
+    let accounts_file = repository.path();
     // Devnet accounts don't require an accounts file.
     // When the default accounts file is used, we don't enforce its existence.
     // When accounts file is set explicitly, it is still required to exist then.
     let uses_default_accounts_file =
-        accounts_file == &Utf8PathBuf::from(shellexpand::tilde(DEFAULT_ACCOUNTS_FILE).to_string());
-    let accounts_file_required =
-        config.keystore.is_none() && !(is_devnet_account && uses_default_accounts_file);
+        accounts_file.as_str() == shellexpand::tilde(DEFAULT_ACCOUNTS_FILE).as_ref();
+    let accounts_file_required = !(is_devnet_account && uses_default_accounts_file);
+    let account_name = accounts::AccountName::new(account.as_str())?;
     let exists_in_accounts_file = check_account_exists(
-        account,
-        &network_name,
-        accounts_file,
+        &account_name,
+        &accounts::ChainId::from(chain_id),
+        &repository,
         accounts_file_required,
     )?;
 
-    match (is_devnet_account, exists_in_accounts_file) {
-        (true, true) => {
+    let (selector, devnet_url) = if is_devnet_account && !exists_in_accounts_file {
+        let url = rpc_args
+            .get_url(config)
+            .await
+            .context("Failed to get url")?;
+        (accounts::AccountSelector::devnet(account)?, Some(url))
+    } else {
+        if is_devnet_account {
             ui.print_warning(format!(
                 "Using account {account} from accounts file {accounts_file}. \
                 To use an inbuilt devnet account, please rename your existing account or use an account with a different number."
             ));
             ui.print_blank_line();
-
-            get_account_from_accounts_file(
-                account,
-                accounts_file,
-                provider,
-                config.keystore.as_ref(),
-                ui,
-            )
-            .await
         }
-        (true, false) => {
-            let url = rpc_args
-                .get_url(config)
-                .await
-                .context("Failed to get url")?;
-            let local_account = get_account_from_devnet(account, provider, &url).await?;
-            Ok(AccountVariant::LocalWallet(local_account))
-        }
-        _ => {
-            get_account_from_accounts_file(
-                account,
-                accounts_file,
-                provider,
-                config.keystore.as_ref(),
-                ui,
-            )
-            .await
-        }
-    }
-}
-
-pub async fn get_account_from_accounts_file<'a>(
-    account: &str,
-    accounts_file: &Utf8PathBuf,
-    provider: &'a JsonRpcClient<HttpTransport>,
-    keystore: Option<&Utf8PathBuf>,
-    ui: &UI,
-) -> Result<AccountVariant<'a>> {
-    let chain_id = get_chain_id(provider).await?;
-    let account_data = if let Some(keystore) = keystore {
-        get_account_data_from_keystore(account, keystore)?
-    } else {
-        get_account_data_from_accounts_file(account, chain_id, accounts_file)?
+        (accounts::AccountSelector::named(account.clone())?, None)
     };
 
-    if let SignerSource::Ledger(ledger_path) =
-        SignerSource::new(keystore.cloned(), Some(&account_data.signer_type))?
-    {
-        return build_ledger_account(ledger_path, account_data, chain_id, provider, ui).await;
-    }
-
-    let account = build_account(account_data, chain_id, provider).await?;
-    Ok(AccountVariant::LocalWallet(account))
+    accounts::AccountService::new(repository)
+        .connected_account(&selector, chain_id, provider, devnet_url.as_ref(), ui)
+        .await
 }
 
 pub async fn get_contract_class(
@@ -412,65 +296,7 @@ pub async fn get_contract_class(
         .with_context(|| format!("Couldn't retrieve contract class with hash {class_hash:#x}"))
 }
 
-async fn build_account(
-    account_data: AccountData,
-    chain_id: Felt,
-    provider: &JsonRpcClient<HttpTransport>,
-) -> Result<SingleOwnerAccount<&JsonRpcClient<HttpTransport>, LocalWallet>> {
-    let private_key = account_data
-        .signer_type
-        .private_key()
-        .context("Private key not found")?;
-
-    let signer = LocalWallet::from(SigningKey::from_secret_scalar(private_key));
-
-    let address = account_data
-        .address
-        .context("Failed to get account address")?;
-
-    verify_account_address(address, chain_id, provider).await?;
-
-    let class_hash = account_data.class_hash;
-
-    let account_encoding =
-        get_account_encoding(account_data.legacy, class_hash, address, provider).await?;
-
-    let mut account =
-        SingleOwnerAccount::new(provider, signer, address, chain_id, account_encoding);
-
-    account.set_block_id(BlockId::Tag(PreConfirmed));
-
-    Ok(account)
-}
-
-async fn build_ledger_account<'a>(
-    ledger_path: DerivationPath,
-    account_data: AccountData,
-    chain_id: Felt,
-    provider: &'a JsonRpcClient<HttpTransport>,
-    ui: &UI,
-) -> Result<AccountVariant<'a>> {
-    let address = account_data
-        .address
-        .context("Failed to get account address")?;
-
-    verify_account_address(address, chain_id, provider).await?;
-
-    let encoding = get_account_encoding(
-        account_data.legacy,
-        account_data.class_hash,
-        address,
-        provider,
-    )
-    .await?;
-
-    let account =
-        ledger::ledger_account(&ledger_path, address, chain_id, encoding, provider, ui).await?;
-
-    Ok(AccountVariant::Ledger(account))
-}
-
-async fn verify_account_address(
+pub(crate) async fn verify_account_address(
     address: Felt,
     chain_id: Felt,
     provider: &JsonRpcClient<HttpTransport>,
@@ -482,9 +308,9 @@ async fn verify_account_address(
         Ok(_) => Ok(()),
         Err(error) => {
             if let StarknetError(ContractNotFound) = error {
-                let decoded_chain_id = decode_chain_id(chain_id);
+                let chain_id = accounts::ChainId::from(chain_id);
                 Err(anyhow!(
-                    "Account with address {address:#x} not found on network {decoded_chain_id}"
+                    "Account with address {address:#x} not found on chain ID {chain_id}"
                 ))
             } else {
                 Err(handle_rpc_error(error))
@@ -511,122 +337,58 @@ pub async fn check_class_hash_exists(
     }
 }
 
-pub fn get_account_data_from_keystore(
-    account: &str,
-    keystore_path: &Utf8PathBuf,
-) -> Result<AccountData> {
-    check_keystore_and_account_files_exist(keystore_path, account)?;
-    let path_to_account = Utf8PathBuf::from(account);
-
-    let private_key = SigningKey::from_keystore(
-        keystore_path,
-        get_keystore_password(KEYSTORE_PASSWORD_ENV_VAR)?.as_str(),
-    )?
-    .secret_scalar();
-
-    let account_info: Value = read_and_parse_json_file(&path_to_account)?;
-
-    let parse_to_felt = |pointer: &str| -> Option<Felt> {
-        get_string_value_from_json(&account_info, pointer).and_then(|value| value.parse().ok())
-    };
-
-    let address = parse_to_felt("/deployment/address");
-    let class_hash = parse_to_felt("/deployment/class_hash");
-    let salt = parse_to_felt("/deployment/salt");
-    let deployed = get_string_value_from_json(&account_info, "/deployment/status")
-        .map(|status| status == "deployed");
-    let legacy = account_info
-        .pointer("/variant/legacy")
-        .and_then(Value::as_bool);
-    let account_type = get_string_value_from_json(&account_info, "/variant/type")
-        // "argent" was renamed to "ready"; map for backward compat with old account files
-        .map(|t| match t.as_str() {
-            "argent" => "ready".to_string(),
-            _ => t,
-        })
-        .and_then(|account_type| account_type.parse().ok());
-
-    let public_key = match account_type.context("Failed to get type key")? {
-        AccountType::Ready => parse_to_felt("/variant/owner"),
-        AccountType::OpenZeppelin => parse_to_felt("/variant/public_key"),
-        AccountType::Braavos => get_braavos_account_public_key(&account_info)?,
-    }
-    .context("Failed to get public key from account JSON file")?;
-
-    Ok(AccountData {
-        public_key,
-        address,
-        salt,
-        deployed,
-        class_hash,
-        legacy,
-        account_type,
-        signer_type: SignerType::Local { private_key },
-    })
-}
-fn get_braavos_account_public_key(account_info: &Value) -> Result<Option<Felt>> {
-    get_string_value_from_json(account_info, "/variant/multisig/status")
-        .filter(|status| status == "off")
-        .context("Braavos accounts cannot be deployed with multisig on")?;
-
-    account_info
-        .pointer("/variant/signers")
-        .and_then(Value::as_array)
-        .filter(|signers| signers.len() == 1)
-        .context("Braavos accounts can only be deployed with one seed signer")?;
-
-    Ok(
-        get_string_value_from_json(account_info, "/variant/signers/0/public_key")
-            .and_then(|value| value.parse().ok()),
-    )
-}
-fn get_string_value_from_json(json: &Value, pointer: &str) -> Option<String> {
-    json.pointer(pointer)
-        .and_then(Value::as_str)
-        .map(str::to_string)
-}
-pub fn get_account_data_from_accounts_file(
+pub fn get_account_record_from_repository(
     name: &str,
     chain_id: Felt,
-    path: &Utf8PathBuf,
-) -> Result<AccountData> {
+    repository: &accounts::AccountRepository,
+) -> Result<accounts::AccountRecord> {
     if name.is_empty() {
         bail!("Account name not passed nor found in snfoundry.toml")
     }
-    check_account_file_exists(path)?;
+    check_account_file_exists(repository)?;
+    let chain_id = accounts::ChainId::from(chain_id);
+    let mut account = repository
+        .find(&chain_id, &accounts::AccountName::new(name)?)
+        .map_err(|error| match error {
+            accounts::AccountsError::AccountNotFound { .. } => {
+                anyhow!("Account = {name} not found under chain ID = {chain_id}")
+            }
+            error => anyhow!(error),
+        })?;
 
-    let accounts: HashMap<String, HashMap<String, AccountData>> = read_and_parse_json_file(path)?;
-    let network_name = chain_id_to_network_name(chain_id);
-
-    accounts
-        .get(&network_name)
-        .and_then(|accounts_map| accounts_map.get(name))
-        .cloned()
-        .ok_or_else(|| anyhow!("Account = {name} not found under network = {network_name}"))
-}
-
-pub fn read_and_parse_json_file<T>(path: &Utf8PathBuf) -> Result<T>
-where
-    T: DeserializeOwned + Default,
-{
-    let file_content =
-        fs::read_to_string(path).with_context(|| format!("Failed to read a file = {path}"))?;
-
-    if file_content.trim().is_empty() {
-        return Ok(T::default());
+    // Resolve only the runtime copy. Repository reads and unrelated writes must retain the
+    // original reference, which is relative to the accounts file rather than the invocation CWD.
+    if let signers::SignerSpec::Keystore(spec) = &account.signer
+        && spec.path().is_relative()
+    {
+        let accounts_file = std::path::absolute(repository.path())
+            .map_err(anyhow::Error::from)
+            .and_then(|path| Ok(camino::Utf8PathBuf::try_from(path)?))
+            .context("Failed to resolve keystore path relative to accounts file")?;
+        let directory = accounts_file
+            .parent()
+            .context("Accounts file has no parent directory")?;
+        account.signer = signers::SignerSpec::Keystore(signers::KeystoreSpec::new(
+            directory.join(spec.path()),
+            spec.password_env().map(str::to_owned),
+        ));
     }
 
-    let deserializer = &mut Deserializer::from_str(&file_content);
-    serde_path_to_error::deserialize(deserializer).map_err(|err| {
-        let path_to_field = err.path().to_string();
-        anyhow!(
-            "Failed to parse field `{path_to_field}` in file '{path}': {}",
-            err.into_inner()
-        )
-    })
+    Ok(account)
 }
 
-async fn get_account_encoding(
+pub fn check_account_file_exists(repository: &accounts::AccountRepository) -> Result<()> {
+    if !repository.file_exists() {
+        let path = repository.path();
+        bail!(
+            "Accounts file = {path} does not exist! If you do not have an account create one with `account create` command \
+             or if you're using a custom accounts file, make sure to supply correct path to it with `--accounts-file` argument."
+        )
+    }
+    Ok(())
+}
+
+pub(crate) async fn get_account_encoding(
     legacy: Option<bool>,
     class_hash: Option<Felt>,
     address: Felt,
@@ -847,33 +609,6 @@ pub async fn handle_wait_for_tx<T>(
     Ok(return_value)
 }
 
-pub fn check_account_file_exists(accounts_file_path: &Utf8PathBuf) -> Result<()> {
-    if !accounts_file_path.exists() {
-        bail! {"Accounts file = {accounts_file_path} does not exist! If you do not have an account create one with `account create` command \
-        or if you're using a custom accounts file, make sure to supply correct path to it with `--accounts-file` argument." }
-    }
-    Ok(())
-}
-
-pub fn check_keystore_and_account_files_exist(
-    keystore_path: &Utf8PathBuf,
-    account: &str,
-) -> Result<()> {
-    if !keystore_path.exists() {
-        bail!("Failed to find keystore file");
-    }
-    if account.is_empty() {
-        bail!("Argument `--account` must be passed and be a path when using `--keystore`");
-    }
-    let path_to_account = Utf8PathBuf::from(account);
-    if !path_to_account.exists() {
-        bail!(
-            "File containing the account does not exist: When using `--keystore` argument, the `--account` argument should be a path to the starkli JSON account file"
-        );
-    }
-    Ok(())
-}
-
 #[must_use]
 pub fn extract_or_generate_salt(salt: Option<Felt>) -> Felt {
     salt.unwrap_or(Felt::from(OsRng.next_u64()))
@@ -904,7 +639,7 @@ macro_rules! apply_optional_fields {
         {
             let mut value = $initial;
             $(
-                value = ::sncast::apply_optional(value, $option, $setter);
+                value = $crate::apply_optional(value, $option, $setter);
             )*
             value
         }
@@ -915,11 +650,10 @@ macro_rules! apply_optional_fields {
 mod tests {
     use std::num::{NonZeroU8, NonZeroU16};
 
-    use crate::helpers::constants::KEYSTORE_PASSWORD_ENV_VAR;
+    use crate::accounts::AccountRepository;
     use crate::{
-        AccountType, PartialWaitParams, chain_id_to_network_name, extract_or_generate_salt,
-        get_account_data_from_accounts_file, get_account_data_from_keystore, get_block_id,
-        udc_uniqueness,
+        AccountType, PartialWaitParams, extract_or_generate_salt,
+        get_account_record_from_repository, get_block_id, udc_uniqueness,
     };
     use camino::Utf8PathBuf;
     use configuration::{Override, override_optional};
@@ -931,7 +665,6 @@ mod tests {
     };
     use starknet_rust::core::utils::UdcUniqueSettings;
     use starknet_rust::core::utils::UdcUniqueness::{NotUnique, Unique};
-    use std::env;
 
     #[test]
     fn test_get_block_id() {
@@ -1001,16 +734,6 @@ mod tests {
     }
 
     #[test]
-    fn test_chain_id_to_network_name() {
-        let network_name_katana =
-            chain_id_to_network_name(Felt::from_bytes_be_slice("KATANA".as_bytes()));
-        let network_name_sepolia =
-            chain_id_to_network_name(Felt::from_bytes_be_slice("SN_SEPOLIA".as_bytes()));
-        assert_eq!(network_name_katana, "KATANA");
-        assert_eq!(network_name_sepolia, "alpha-sepolia");
-    }
-
-    #[test]
     fn test_partial_wait_params_override_with() {
         let base = PartialWaitParams {
             timeout: NonZeroU16::new(200),
@@ -1070,15 +793,16 @@ mod tests {
     }
 
     #[test]
-    fn test_get_account_data_from_accounts_file() {
-        let account = get_account_data_from_accounts_file(
+    fn test_get_account_record_from_repository() {
+        let account = get_account_record_from_repository(
             "user1",
             Felt::from_bytes_be_slice("SN_SEPOLIA".as_bytes()),
-            &Utf8PathBuf::from("tests/data/accounts/accounts.json"),
+            &AccountRepository::try_new(&Utf8PathBuf::from("tests/data/accounts/accounts.json"))
+                .unwrap(),
         )
         .unwrap();
         let private_key = account
-            .signer_type
+            .signer
             .private_key()
             .expect("Private key should exist");
         assert_eq!(
@@ -1090,8 +814,8 @@ mod tests {
             "0x17b62d16ee2b9b5ccd3320e2c0b234dfbdd1d01d09d0aa29ce164827cddf46a"
         );
         assert_eq!(
-            account.address.map(IntoHexStr::into_hex_string),
-            Some("0xf6ecd22832b7c3713cfa7826ee309ce96a2769833f093795fafa1b8f20c48b".to_string())
+            account.address.into_hex_string(),
+            "0xf6ecd22832b7c3713cfa7826ee309ce96a2769833f093795fafa1b8f20c48b"
         );
         assert_eq!(
             account.salt.map(IntoHexStr::into_hex_string),
@@ -1103,103 +827,93 @@ mod tests {
         assert_eq!(account.account_type, Some(AccountType::OpenZeppelin));
     }
 
-    #[test]
-    fn test_get_account_data_from_keystore() {
-        set_keystore_password_env();
-        let account = get_account_data_from_keystore(
-            "tests/data/keystore/my_account.json",
-            &Utf8PathBuf::from("tests/data/keystore/my_key.json"),
-        )
+    #[test_case::test_case(false, false; "relative key and repository")]
+    #[test_case::test_case(false, true; "relative key and absolute repository")]
+    #[test_case::test_case(true, false; "absolute key and relative repository")]
+    #[test_case::test_case(true, true; "absolute key and repository")]
+    fn keystore_references_are_resolved_only_for_runtime(
+        absolute_key: bool,
+        absolute_repository: bool,
+    ) {
+        use crate::accounts::{AccountName, ChainId};
+        use crate::signers::SignerSpec;
+        use serde_json::json;
+
+        let cwd = Utf8PathBuf::try_from(std::env::current_dir().unwrap()).unwrap();
+        // The relative-repository cases open the accounts file by a path relative
+        // to the CWD (`strip_prefix` below), which only works if the file is inside the CWD.
+        let directory = tempfile::tempdir_in(&cwd).unwrap();
+        let directory = camino::Utf8Path::from_path(directory.path()).unwrap();
+        let accounts_path = directory.join("accounts.json");
+        // The absolute path contains `..` to check that it isn't normalized.
+        let key_path = if absolute_key {
+            directory.join("keys/../alice.json")
+        } else {
+            Utf8PathBuf::from("keys/alice.json")
+        };
+        let signer = json!({
+            "type": "keystore", "path": key_path, "password_env": "ALICE_PASSWORD"
+        });
+        let mut accounts: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/data/accounts/accounts.json")).unwrap();
+        accounts["accounts"]["SN_SEPOLIA"]["user1"]["signer"] = signer.clone();
+        let original = serde_json::to_vec(&accounts).unwrap();
+        std::fs::write(&accounts_path, &original).unwrap();
+        let repository = AccountRepository::try_new(if absolute_repository {
+            &accounts_path
+        } else {
+            accounts_path.strip_prefix(&cwd).unwrap()
+        })
         .unwrap();
-        let private_key = account
-            .signer_type
-            .private_key()
-            .expect("Private key should exist");
+
+        // Resolving a reference must not require the keystore to exist or normalize absolute paths.
+        let account =
+            get_account_record_from_repository("user1", crate::SEPOLIA, &repository).unwrap();
+        let SignerSpec::Keystore(spec) = account.signer else {
+            panic!("expected keystore signer")
+        };
+        let expected = if absolute_key {
+            key_path.clone()
+        } else {
+            directory.join(&key_path)
+        };
+        assert_eq!(spec.path(), expected);
+        assert_eq!(spec.password_env(), Some("ALICE_PASSWORD"));
+        assert_eq!(std::fs::read(&accounts_path).unwrap(), original);
+
+        let chain = ChainId::from(crate::SEPOLIA);
+        let name = AccountName::new("user1").unwrap();
+        let SignerSpec::Keystore(raw) = repository.find(&chain, &name).unwrap().signer else {
+            panic!("expected keystore signer")
+        };
+        assert_eq!(raw.path(), key_path);
+        repository
+            .update_record(&chain, &AccountName::new("oz").unwrap(), |record| {
+                record.deployed = Some(true);
+                Ok(())
+            })
+            .unwrap();
+        let persisted: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&accounts_path).unwrap()).unwrap();
         assert_eq!(
-            private_key.into_hex_string(),
-            "0x55ae34c86281fbd19292c7e3bfdfceb4"
-        );
-        assert_eq!(
-            account.public_key.into_hex_string(),
-            "0xe2d3d7080bfc665e0060a06e8e95c3db3ff78a1fec4cc81ddc87e49a12e0a"
-        );
-        assert_eq!(
-            account.address.map(IntoHexStr::into_hex_string),
-            Some("0xcce3217e4aea0ab738b55446b1b378750edfca617db549fda1ede28435206c".to_string())
-        );
-        assert_eq!(account.salt, None);
-        assert_eq!(account.deployed, Some(true));
-        assert_eq!(account.legacy, Some(true));
-        assert_eq!(account.account_type, Some(AccountType::OpenZeppelin));
-    }
-
-    #[test]
-    fn test_get_argent_account_from_keystore_backward_compat() {
-        set_keystore_password_env();
-        let account = get_account_data_from_keystore(
-            "tests/data/keystore/my_account_argent.json",
-            &Utf8PathBuf::from("tests/data/keystore/my_key.json"),
-        )
-        .unwrap();
-        assert_eq!(account.account_type, Some(AccountType::Ready));
-        assert_eq!(
-            account.public_key.into_hex_string(),
-            "0xe2d3d7080bfc665e0060a06e8e95c3db3ff78a1fec4cc81ddc87e49a12e0a"
-        );
-    }
-
-    #[test]
-    fn test_get_braavos_account_from_keystore_with_multisig_on() {
-        set_keystore_password_env();
-        let err = get_account_data_from_keystore(
-            "tests/data/keystore/my_account_braavos_invalid_multisig.json",
-            &Utf8PathBuf::from("tests/data/keystore/my_key.json"),
-        )
-        .unwrap_err();
-
-        assert!(
-            err.to_string()
-                .contains("Braavos accounts cannot be deployed with multisig on")
-        );
-    }
-
-    #[test]
-    fn test_get_braavos_account_from_keystore_multiple_signers() {
-        set_keystore_password_env();
-        let err = get_account_data_from_keystore(
-            "tests/data/keystore/my_account_braavos_multiple_signers.json",
-            &Utf8PathBuf::from("tests/data/keystore/my_key.json"),
-        )
-        .unwrap_err();
-
-        assert!(
-            err.to_string()
-                .contains("Braavos accounts can only be deployed with one seed signer")
+            persisted["accounts"]["SN_SEPOLIA"]["user1"]["signer"],
+            signer
         );
     }
 
     #[test]
     fn test_get_account_data_wrong_chain_id() {
-        let account = get_account_data_from_accounts_file(
+        let account = get_account_record_from_repository(
             "user1",
             Felt::from_hex("0x435553544f4d5f434841494e5f4944")
                 .expect("Failed to convert chain id from hex"),
-            &Utf8PathBuf::from("tests/data/accounts/accounts.json"),
+            &AccountRepository::try_new(&Utf8PathBuf::from("tests/data/accounts/accounts.json"))
+                .unwrap(),
         );
         let err = account.unwrap_err();
         assert!(
             err.to_string()
-                .contains("Account = user1 not found under network = CUSTOM_CHAIN_ID")
+                .contains("Account = user1 not found under chain ID = CUSTOM_CHAIN_ID")
         );
-    }
-
-    fn set_keystore_password_env() {
-        // SAFETY: Tests run in parallel and share the same environment variables.
-        // However, we only set this variable once to a fixed value and never modify or unset it.
-        // The only potential issue would be if a test explicitly required this variable to be unset,
-        // but to the best of our knowledge, no such test exists.
-        unsafe {
-            env::set_var(KEYSTORE_PASSWORD_ENV_VAR, "123");
-        };
     }
 }

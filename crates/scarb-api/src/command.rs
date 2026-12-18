@@ -139,9 +139,9 @@ impl ScarbCommand {
         self
     }
 
-    /// Set output format to JSON.
-    pub fn json(&mut self) -> &mut Self {
-        self.json = true;
+    /// Control whether Scarb uses JSON output.
+    pub fn json(&mut self, enabled: bool) -> &mut Self {
+        self.json = enabled;
         self
     }
 

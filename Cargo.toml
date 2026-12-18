@@ -47,7 +47,7 @@ assert_is_empty = "allow"
 
 [workspace.dependencies]
 # TODO: update `versioned_constants()` to use latest on the next blockifier bump.
-blockifier = { version = "0.21.0-rc.1", features = ["testing", "tracing", "node_api"] }
+blockifier = { version = "0.21.0-rc.1", features = ["testing", "tracing", "node_api", "transaction_serde"] }
 starknet_api = "0.21.0-rc.1"
 bigdecimal = "0.4.10"
 cairo-debugger = { git = "https://github.com/software-mansion-labs/cairo-debugger", rev = "12736c4156f02fc83d51070c189927b7144f4cb3" }
@@ -82,7 +82,7 @@ num-traits = "0.2.19"
 rayon = "1.10"
 regex = "1.11.3"
 serde = { version = "1.0.219", features = ["derive"] }
-serde_json = "1.0.149"
+serde_json = "=1.0.154"
 starknet-rust = "0.20.1"
 starknet-rust-crypto = "0.20.1"
 tempfile = "3.24.0"
@@ -146,6 +146,6 @@ tracing-chrome = "0.7.2"
 tracing-log = "0.2.0"
 comfy-table = "8"
 create-output-dir = "1.0.0"
-insta = { version = "1.46.0", features = ["filters"] }
+insta = { version = "1.46.0", features = ["json", "filters", "redactions"] }
 plotters = { version = "0.3", default-features = false, features = ["all_series", "all_elements", "svg_backend", "bitmap_backend", "bitmap_encoder", "full_palette", "colormaps", "ab_glyph"] }
 mimalloc = "0.1"

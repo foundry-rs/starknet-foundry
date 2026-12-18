@@ -2,7 +2,7 @@ use crate::helpers::constants::{CONTRACTS_DIR, DEVNET_OZ_CLASS_HASH_CAIRO_0, URL
 use crate::helpers::fixtures::{
     copy_directory_to_tempdir, create_and_deploy_account, create_and_deploy_oz_account,
     duplicate_contract_directory_with_salt, get_accounts_path, get_transaction_by_hash,
-    get_transaction_hash, get_transaction_receipt, join_tempdirs,
+    get_transaction_hash, get_transaction_receipt, join_tempdirs, random_salt,
 };
 use crate::helpers::output::get_declared_class_hash_from_json_output;
 use crate::helpers::runner::runner;
@@ -67,8 +67,8 @@ async fn test_happy_case_human_readable(no_abi: bool) {
         Transaction Hash: 0x[..]
 
         To see declaration details, visit:
-        class: https://[..]
-        transaction: https://[..]
+        Class:       https://[..]
+        Transaction: https://[..]
 
         To deploy a contract of this class, run:
         sncast --accounts-file accounts.json --account my_account deploy --class-hash 0x[..] --url http://127.0.0.1:5055/rpc
@@ -111,7 +111,7 @@ async fn test_happy_case_json_output() {
 {"status":"compiling","message":"[..]"}
 {"status":"finished","message":"[..]"}
 {"class_hash":"0x0[..]","command":"declare","transaction_hash":"0x0[..]","type":"response"}
-{"links":"class: https://sepolia.voyager.online/class/0x0[..]/ntransaction: https://sepolia.voyager.online/tx/0x0[..]/n","title":"declaration","type":"notification"}
+{"links":{"class":"https://sepolia.voyager.online/class/[..]","transaction":"https://sepolia.voyager.online/tx/[..]"},"title":"declaration","type":"notification"}
 "#,
     });
 }
@@ -188,8 +188,8 @@ async fn test_contract_with_constructor_params() {
         Transaction Hash: 0x[..]
 
         To see declaration details, visit:
-        class: https://[..]
-        transaction: https://[..]
+        Class:       https://[..]
+        Transaction: https://[..]
 
         To deploy a contract of this class, replace the placeholders in `--arguments` with your actual values, then run:
         sncast --accounts-file accounts.json --account my_account deploy --class-hash 0x[..] --arguments '<foo: felt252>, <bar: felt252>' --url http://127.0.0.1:5055/rpc
@@ -230,8 +230,8 @@ async fn test_happy_case_with_full_module_path_contract_name() {
         Transaction Hash: 0x[..]
 
         To see declaration details, visit:
-        class: https://[..]
-        transaction: https://[..]
+        Class:       https://[..]
+        Transaction: https://[..]
     "},
     );
 }
@@ -273,8 +273,8 @@ async fn test_contract_with_constructor_params_no_abi() {
         Transaction Hash: 0x[..]
 
         To see declaration details, visit:
-        class: https://[..]
-        transaction: https://[..]
+        Class:       https://[..]
+        Transaction: https://[..]
 
         To deploy a contract of this class, replace the placeholders in `--constructor-calldata` with your actual values, then run:
         sncast --accounts-file accounts.json --account my_account deploy --class-hash 0x[..] --constructor-calldata <serialized-constructor-args> --url http://127.0.0.1:5055/rpc
@@ -473,7 +473,7 @@ async fn test_contract_already_declared() {
     let tempdir = duplicate_contract_directory_with_salt(
         CONTRACTS_DIR.to_string() + "/map",
         "put",
-        "8512851",
+        &random_salt("8512851"),
     );
     let accounts_json_path = get_accounts_path("tests/data/accounts/accounts.json");
 
@@ -508,7 +508,7 @@ async fn test_contract_already_declared_estimate_fee() {
     let contract_path = duplicate_contract_directory_with_salt(
         CONTRACTS_DIR.to_string() + "/map",
         "put",
-        "74362345",
+        &random_salt("74362345"),
     );
     let tempdir = create_and_deploy_oz_account().await;
     join_tempdirs(&contract_path, &tempdir);
@@ -540,6 +540,121 @@ async fn test_contract_already_declared_estimate_fee() {
         Error: Contract with class hash 0x0[..] is already declared
         "},
     );
+}
+
+#[tokio::test]
+async fn test_skip_if_declared_returns_existing_class_hash() {
+    let contract_path = duplicate_contract_directory_with_salt(
+        CONTRACTS_DIR.to_string() + "/map",
+        "put",
+        "skip_if_declared_human",
+    );
+    let tempdir = create_and_deploy_oz_account().await;
+    join_tempdirs(&contract_path, &tempdir);
+
+    let args = vec![
+        "--accounts-file",
+        "accounts.json",
+        "--account",
+        "my_account",
+        "declare",
+        "--url",
+        URL,
+        "--contract-name",
+        "Map",
+        "--skip-if-declared",
+    ];
+
+    let first_stdout = command_stdout(&args, tempdir.path());
+    assert_stdout_contains(
+        first_stdout,
+        indoc! {r"
+        Success: Declaration completed
+
+        Class Hash:       0x[..]
+        Transaction Hash: 0x[..]
+        "},
+    );
+
+    let second_stdout = command_stdout(&args, tempdir.path());
+    assert_stdout_contains(
+        second_stdout,
+        indoc! {r"
+        Warning: Class already declared
+
+        Class Hash: 0x[..]
+
+        "},
+    );
+}
+
+#[tokio::test]
+async fn test_skip_if_declared_json_output() {
+    let contract_path = duplicate_contract_directory_with_salt(
+        CONTRACTS_DIR.to_string() + "/map",
+        "put",
+        "skip_if_declared_json",
+    );
+    let tempdir = create_and_deploy_oz_account().await;
+    join_tempdirs(&contract_path, &tempdir);
+
+    let args = vec![
+        "--json",
+        "--accounts-file",
+        "accounts.json",
+        "--account",
+        "my_account",
+        "declare",
+        "--url",
+        URL,
+        "--contract-name",
+        "Map",
+        "--skip-if-declared",
+    ];
+
+    let first_response = declare_response_json(&command_stdout(&args, tempdir.path()));
+    let second_response = declare_response_json(&command_stdout(&args, tempdir.path()));
+
+    assert_eq!(second_response["class_hash"], first_response["class_hash"]);
+    assert!(second_response.get("transaction_hash").is_none());
+}
+
+#[test]
+fn test_skip_if_declared_conflicts_with_dry_run() {
+    let args = vec![
+        "declare",
+        "--contract-name",
+        "Map",
+        "--url",
+        URL,
+        "--skip-if-declared",
+        "--dry-run",
+    ];
+
+    let output = runner(&args).assert().failure();
+
+    assert_stderr_contains(
+        output,
+        "error: the argument '--skip-if-declared' cannot be used with '--dry-run'",
+    );
+}
+
+fn command_stdout(args: &[&str], current_dir: &std::path::Path) -> String {
+    let output = runner(args)
+        .env("SNCAST_FORCE_SHOW_EXPLORER_LINKS", "1")
+        .current_dir(current_dir)
+        .assert()
+        .success();
+
+    output.as_stdout().to_string()
+}
+
+fn declare_response_json(stdout: &str) -> serde_json::Value {
+    stdout
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .find(|value| value["type"] == "response")
+        .expect("declare response was not printed")
 }
 
 #[tokio::test]
@@ -964,8 +1079,8 @@ async fn test_non_existent_profile() {
             Transaction Hash: [..]
 
             To see declaration details, visit:
-            class: [..]
-            transaction: [..]
+            Class:       [..]
+            Transaction: [..]
 
             To deploy a contract of this class, run:
             sncast --accounts-file [..]accounts.json --account user8 deploy --class-hash 0x[..] --url http://127.0.0.1:5055/rpc

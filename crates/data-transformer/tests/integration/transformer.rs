@@ -1292,7 +1292,7 @@ async fn test_external_enum_function_ambiguous_enum_name_cairo_expression_input(
     );
 
     let client = JsonRpcClient::new(HttpTransport::new(
-        shared::test_utils::node_url::node_rpc_url(),
+        shared::test_utils::node_url::testnet_node_url(),
     ));
 
     let contract_class = client

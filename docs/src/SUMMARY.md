@@ -80,6 +80,7 @@
 # Appendix
 
 * [`snforge` Commands](appendix/snforge.md)
+    * [common flags](appendix/snforge/common.md)
     * [test](appendix/snforge/test.md)
     * [new](appendix/snforge/new.md)
     * [clean](appendix/snforge/clean.md)
@@ -148,6 +149,7 @@
         * [deploy](appendix/sncast/account/deploy.md)
         * [delete](appendix/sncast/account/delete.md)
         * [list](appendix/sncast/account/list.md)
+        * [migrate](appendix/sncast/account/migrate.md)
     * [alias](appendix/sncast/alias/alias.md)
         * [add](appendix/sncast/alias/add.md)
         * [list](appendix/sncast/alias/list.md)

@@ -6,7 +6,8 @@ use anyhow::{Result, anyhow};
 use camino::Utf8Path;
 use comfy_table::presets::UTF8_FULL;
 use comfy_table::{Cell, ContentArrangement, Table};
-use foundry_ui::UI;
+use foundry_ui::styling::OutputBuilder;
+use foundry_ui::{Message, UI};
 use plotters::prelude::*;
 use plotters::style::{FontStyle, register_font};
 use scarb_api::metadata::Metadata;
@@ -24,10 +25,73 @@ pub struct Optimizer {
     scarb_metadata: Metadata,
 }
 
+impl Message for Optimizer {
+    fn text(&self) -> String {
+        let mut table = Table::new();
+        table.load_style(UTF8_FULL.with_rounded_corners());
+        table.set_content_arrangement(ContentArrangement::Dynamic);
+        table.set_header(vec![
+            Cell::new("Threshold"),
+            Cell::new("Total Gas"),
+            Cell::new("Contract Size"),
+            Cell::new("Contract Bytecode L2 Gas"),
+            Cell::new("Status"),
+        ]);
+
+        for r in self.sorted_results() {
+            let status = if r.tests_passed && r.error.is_none() {
+                "✓"
+            } else {
+                "✗"
+            };
+            let gas_str = if let Some(gas) = r.total_gas.as_ref() {
+                format!("{:.0}", gas.l2())
+            } else {
+                "-".to_string()
+            };
+            table.add_row(vec![
+                Cell::new(r.threshold),
+                Cell::new(gas_str),
+                Cell::new(r.max_contract_size),
+                Cell::new(r.contract_code_l2_gas),
+                Cell::new(status),
+            ]);
+        }
+
+        OutputBuilder::new()
+            .text_field("Optimization Results:")
+            .text_field(&table.to_string())
+            .if_some(
+                self.find_best_result_by_gas().as_ref().ok(),
+                |builder, best| builder.blank_line().text_field(&best.format("runtime gas")),
+            )
+            .if_some(
+                self.find_best_result_by_contract_size().as_ref().ok(),
+                |builder, best| builder.text_field(&best.format("contract size")),
+            )
+            .build()
+    }
+
+    fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "results": self.sorted_results(),
+        })
+    }
+}
+
 pub struct OptimalResult {
     pub threshold: u32,
     pub total_gas: TotalGas,
     pub contract_code_l2_gas: u64,
+}
+
+impl OptimalResult {
+    fn format(&self, label: &str) -> String {
+        format!(
+            "Lowest {label} cost: threshold={}, gas={:.0}, contract bytecode L2 gas={}",
+            self.threshold, self.total_gas.l2, self.contract_code_l2_gas
+        )
+    }
 }
 
 impl Optimizer {
@@ -57,14 +121,15 @@ impl Optimizer {
             .into_iter()
             .min_by(|a, b| {
                 a.total_gas
-                    .l2()
-                    .total_cmp(&b.total_gas.l2())
+                    .as_ref()
+                    .map_or_default(TotalGas::l2)
+                    .total_cmp(&b.total_gas.as_ref().map_or_default(TotalGas::l2))
                     .then(a.contract_code_l2_gas.cmp(&b.contract_code_l2_gas))
                     .then(a.threshold.cmp(&b.threshold))
             })
             .map(|r| OptimalResult {
                 threshold: r.threshold,
-                total_gas: r.total_gas.clone(),
+                total_gas: r.total_gas.clone().unwrap_or_default(),
                 contract_code_l2_gas: r.contract_code_l2_gas,
             })
             .expect("valid_results must return at least one result"))
@@ -77,71 +142,20 @@ impl Optimizer {
             .min_by(|a, b| {
                 a.contract_code_l2_gas
                     .cmp(&b.contract_code_l2_gas)
-                    .then(a.total_gas.l2().total_cmp(&b.total_gas.l2()))
+                    .then(
+                        a.total_gas
+                            .as_ref()
+                            .map_or_default(TotalGas::l2)
+                            .total_cmp(&b.total_gas.as_ref().map_or_default(TotalGas::l2)),
+                    )
                     .then(a.threshold.cmp(&b.threshold))
             })
             .map(|r| OptimalResult {
                 threshold: r.threshold,
-                total_gas: r.total_gas.clone(),
+                total_gas: r.total_gas.clone().unwrap_or_default(),
                 contract_code_l2_gas: r.contract_code_l2_gas,
             })
             .expect("valid_results must return at least one result"))
-    }
-
-    pub fn print_results_table(&self, ui: &UI) {
-        let mut sorted_results: Vec<_> = self.results.iter().collect();
-        sorted_results.sort_by_key(|r| r.threshold);
-
-        let mut table = Table::new();
-        table.load_style(UTF8_FULL.with_rounded_corners());
-        table.set_content_arrangement(ContentArrangement::Dynamic);
-        table.set_header(vec![
-            Cell::new("Threshold"),
-            Cell::new("Total Gas"),
-            Cell::new("Contract Size"),
-            Cell::new("Contract Bytecode L2 Gas"),
-            Cell::new("Status"),
-        ]);
-
-        for r in sorted_results {
-            let status = if r.tests_passed && r.error.is_none() {
-                "✓"
-            } else {
-                "✗"
-            };
-            let gas_str = if r.tests_passed && r.error.is_none() {
-                format!("{:.0}", r.total_gas.l2())
-            } else {
-                "-".to_string()
-            };
-            table.add_row(vec![
-                Cell::new(r.threshold),
-                Cell::new(gas_str),
-                Cell::new(r.max_contract_size),
-                Cell::new(r.contract_code_l2_gas),
-                Cell::new(status),
-            ]);
-        }
-
-        ui.println(&table.to_string());
-
-        if let Ok(best) = self.find_best_result_by_gas() {
-            ui.print_blank_line();
-            ui.println(&format!(
-                "Lowest runtime gas cost: threshold={}, gas={:.0}, contract bytecode L2 gas={}",
-                best.threshold,
-                best.total_gas.l2(),
-                best.contract_code_l2_gas
-            ));
-        }
-        if let Ok(best) = self.find_best_result_by_contract_size() {
-            ui.println(&format!(
-                "Lowest contract size cost: threshold={}, gas={:.0}, contract bytecode L2 gas={}",
-                best.threshold,
-                best.total_gas.l2(),
-                best.contract_code_l2_gas
-            ));
-        }
     }
 
     #[allow(clippy::too_many_lines)]
@@ -171,7 +185,12 @@ impl Optimizer {
 
         let gas_points: Vec<(f64, f64)> = sorted_results
             .iter()
-            .map(|r| (f64::from(r.threshold), r.total_gas.l2() / max_gas))
+            .map(|r| {
+                (
+                    f64::from(r.threshold),
+                    r.total_gas.as_ref().map_or_default(TotalGas::l2) / max_gas,
+                )
+            })
             .collect();
 
         let bytecode_l2_gas_points: Vec<(f64, f64)> = sorted_results
@@ -287,7 +306,7 @@ impl Optimizer {
                 } else {
                     ui.println(&format!(
                         "  ✓ Tests passed, gas: {:.0}, max contract size: {} bytes, contract bytecode L2 gas: {}",
-                        result.total_gas.l2(),
+                        result.total_gas.as_ref().map_or_default(TotalGas::l2),
                         result.max_contract_size,
                         result.contract_code_l2_gas
                     ));
@@ -319,7 +338,7 @@ impl Optimizer {
 
         let max_gas = valid_results
             .iter()
-            .map(|r| r.total_gas.l2())
+            .map(|r| r.total_gas.as_ref().map_or_default(TotalGas::l2))
             .fold(1.0_f64, f64::max);
         let max_contract_code_l2_gas = valid_results
             .iter()
@@ -329,5 +348,12 @@ impl Optimizer {
 
         #[allow(clippy::cast_precision_loss)]
         (max_gas, max_contract_code_l2_gas as f64)
+    }
+
+    fn sorted_results(&self) -> Vec<&OptimizationIterationResult> {
+        let mut sorted_results: Vec<_> = self.results.iter().collect();
+        sorted_results.sort_by_key(|r| r.threshold);
+
+        sorted_results
     }
 }
