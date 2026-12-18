@@ -1,0 +1,15 @@
+---
+source: crates/forge/tests/e2e/gas_report.rs
+expression: stdout
+---
+
+
+
+[PASS] mock_call_integrationtest::test_mock_call::test_mock_call_direct_and_nested (l1_gas: ~0, l1_data_gas: ~192, l2_gas: ~632620)
+╭------------------------+-------+-------+-------+---------+---------╮
+| ProxyContract Contract |       |       |       |         |         |
++====================================================================+
+| Function Name          | Min   | Max   | Avg   | Std Dev | # Calls |
+|------------------------+-------+-------+-------+---------+---------|
+| get_value_from         | 95940 | 95940 | 95940 | 0       | 1       |
+╰------------------------+-------+-------+-------+---------+---------╯

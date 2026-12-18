@@ -73,6 +73,19 @@ fn snap_gas_report_no_abi() {
 }
 
 #[test]
+fn snap_mock_call() {
+    let temp = setup_package("mock_call");
+    let output = test_runner(&temp)
+        .arg("--gas-report")
+        .env("SNFORGE_DETERMINISTIC_OUTPUT", "1")
+        .assert()
+        .code(0);
+
+    // Mocked calls are not part of the output yet, see #4045
+    assert_cleaned_output!(output);
+}
+
+#[test]
 fn no_transactions() {
     let temp = setup_package("simple_package");
     let output = test_runner(&temp)
