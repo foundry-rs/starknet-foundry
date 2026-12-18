@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `sncast account delete --chain-id` for selecting the account's chain, including custom chains.
 - `sncast account migrate` command to update the schema of the accounts file to latest version.
 - `--skip-if-declared` flag for `sncast declare`. If the class is already declared, the command exits successfully and prints the existing class hash.
+- `sncast utils generate-interface` command to generate contract's trait definition from deployed contract.
 
 #### Changed
 
