@@ -46,6 +46,8 @@ impl From<&AnyTestCaseSummary> for TestResultStatus {
 pub struct TestResultMessage {
     name: String,
     status: TestResultStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    block_number: Option<u64>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
     gas_usage: Option<GasVector>,
@@ -72,6 +74,7 @@ impl TestResultMessage {
             .name()
             .expect("Test result must have a name")
             .to_string();
+        let block_number = test_result.block_number();
 
         let debugging_trace = test_result.debugging_trace().cloned();
 
@@ -120,6 +123,7 @@ impl TestResultMessage {
         Self {
             name,
             status,
+            block_number,
             gas_usage,
             debugging_trace,
             fuzzer_report,
@@ -193,8 +197,10 @@ impl Message for TestResultMessage {
             .as_ref()
             .map_or_default(|res| res.format_for_display(self.tracked_resource));
 
+        let details = with_block_number(format!("{fuzzer_report}{gas_usage}"), self.block_number);
+
         format!(
-            "{result_header} {result_name}{fuzzer_report}{gas_usage}{used_resources}{result_msg}{result_debug_trace}{gas_report}"
+            "{result_header} {result_name}{details}{used_resources}{result_msg}{result_debug_trace}{gas_report}"
         )
     }
 
@@ -224,5 +230,18 @@ impl Display for FuzzerReport {
                 write!(f, " (runs: {runs}, arguments: {args:?})")
             }
         }
+    }
+}
+
+/// Adds the block number to the details in parentheses after the test name, e.g.
+/// ` (l2_gas: ~1)` becomes ` (block: 5, l2_gas: ~1)`.
+fn with_block_number(details: String, block_number: Option<u64>) -> String {
+    let Some(block_number) = block_number else {
+        return details;
+    };
+
+    match details.strip_prefix(" (") {
+        Some(details) => format!(" (block: {block_number}, {details}"),
+        None => format!(" (block: {block_number}){details}"),
     }
 }

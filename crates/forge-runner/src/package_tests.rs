@@ -106,5 +106,8 @@ pub struct TestTarget<C> {
 pub struct TestCase<C> {
     pub test_details: TestDetails,
     pub name: String,
+    /// Block the test forks at, set only for tests run once per block of
+    /// `#[fork(..., block_numbers: [...])]`. Such test cases share the same `name`.
+    pub block_number: Option<u64>,
     pub config: C,
 }

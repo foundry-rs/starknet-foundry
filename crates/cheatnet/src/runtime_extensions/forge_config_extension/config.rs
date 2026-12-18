@@ -118,10 +118,71 @@ pub struct OverriddenForkConfig {
 }
 
 #[derive(Debug, Clone, CairoDeserialize, PartialEq)]
+pub struct InlineForEachBlockForkConfig {
+    pub url: Url,
+    pub block_numbers: Vec<u64>,
+}
+
+#[derive(Debug, Clone, CairoDeserialize, PartialEq)]
+pub struct OverriddenForEachBlockForkConfig {
+    pub name: ByteArray,
+    pub block_numbers: Vec<u64>,
+}
+
+#[derive(Debug, Clone, CairoDeserialize, PartialEq)]
 pub enum RawForkConfig {
+    /// `#[fork(url: ..., block_number: ...)]` (or `block_hash` / `block_tag`), the fork is fully
+    /// defined in the attribute.
     Inline(InlineForkConfig),
+    /// `#[fork("<name>")]`, the fork is defined in `Scarb.toml` under the given name.
     Named(ByteArray),
+    /// `#[fork("<name>", block_number: ...)]` (or `block_hash` / `block_tag`), the fork from
+    /// `Scarb.toml` with its block overridden.
     Overridden(OverriddenForkConfig),
+    /// `#[fork(url: ..., block_numbers: [...])]`, the test runs once per block.
+    InlineForEachBlock(InlineForEachBlockForkConfig),
+    /// `#[fork("<name>", block_numbers: [...])]`, the test runs once per block.
+    OverriddenForEachBlock(OverriddenForEachBlockForkConfig),
+}
+
+impl RawForkConfig {
+    /// Splits a config that lists multiple blocks into one single-block config per block,
+    /// paired with its block number.
+    ///
+    /// Returns `None` for non `block_numbers` configs.
+    #[must_use]
+    pub fn split_per_block(&self) -> Option<Vec<(u64, RawForkConfig)>> {
+        match self {
+            Self::InlineForEachBlock(InlineForEachBlockForkConfig { url, block_numbers }) => Some(
+                block_numbers
+                    .iter()
+                    .map(|&number| {
+                        let config = Self::Inline(InlineForkConfig {
+                            url: url.clone(),
+                            block: BlockId::BlockNumber(number),
+                        });
+                        (number, config)
+                    })
+                    .collect(),
+            ),
+            Self::OverriddenForEachBlock(OverriddenForEachBlockForkConfig {
+                name,
+                block_numbers,
+            }) => Some(
+                block_numbers
+                    .iter()
+                    .map(|&number| {
+                        let config = Self::Overridden(OverriddenForkConfig {
+                            name: name.clone(),
+                            block: BlockId::BlockNumber(number),
+                        });
+                        (number, config)
+                    })
+                    .collect(),
+            ),
+            Self::Inline(_) | Self::Named(_) | Self::Overridden(_) => None,
+        }
+    }
 }
 
 // fuzzer

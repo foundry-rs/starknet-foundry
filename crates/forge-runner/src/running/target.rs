@@ -16,6 +16,7 @@ use cairo_lang_sierra::{
     program::{GenFunction, StatementIdx, TypeDeclaration},
 };
 use camino::Utf8Path;
+use cheatnet::runtime_extensions::forge_config_extension::config::RawForkConfig;
 use rayon::iter::IntoParallelIterator;
 use rayon::iter::ParallelIterator;
 use std::{collections::HashMap, sync::Arc};
@@ -94,8 +95,12 @@ pub fn prepare_test_target(
                 &casm_program,
                 *tracked_resource,
             )
+            .map(split_per_block)
         })
-        .collect::<Result<_>>()?;
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .flatten()
+        .collect();
 
     Ok(PrepareTestTargetResult {
         target: Some(TestTargetWithConfig {
@@ -193,6 +198,7 @@ fn build_test_case_with_config(
 
     Ok(TestCaseWithConfig {
         config: raw_config.into(),
+        block_number: None,
         name,
         test_details,
     })
@@ -217,4 +223,25 @@ fn build_test_details(
         sierra_entry_point_statement_idx: func.entry_point.0,
         parameter_types: map_types(&func.signature.param_types),
     }
+}
+
+fn split_per_block(test_case: TestCaseWithConfig) -> Vec<TestCaseWithConfig> {
+    let Some(per_block) = test_case
+        .config
+        .fork_config
+        .as_ref()
+        .and_then(RawForkConfig::split_per_block)
+    else {
+        return vec![test_case];
+    };
+
+    per_block
+        .into_iter()
+        .map(|(block_number, fork_config)| {
+            let mut case = test_case.clone();
+            case.block_number = Some(block_number);
+            case.config.fork_config = Some(fork_config);
+            case
+        })
+        .collect()
 }

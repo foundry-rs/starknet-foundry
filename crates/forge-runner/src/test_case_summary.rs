@@ -113,6 +113,8 @@ pub enum TestCaseSummary<T: TestType> {
     Passed {
         /// Name of the test case
         name: String,
+        /// Block the test case forked at, see [`crate::package_tests::TestCase::block_number`]
+        block_number: Option<u64>,
         /// Message to be printed after the test case run
         msg: Option<String>,
         /// Trace of the test case run
@@ -130,6 +132,8 @@ pub enum TestCaseSummary<T: TestType> {
     Failed {
         /// Name of the test case
         name: String,
+        /// Block the test case forked at, see [`crate::package_tests::TestCase::block_number`]
+        block_number: Option<u64>,
         /// Message returned by the test case run
         msg: Option<String>,
         /// Trace of the test case run
@@ -143,6 +147,8 @@ pub enum TestCaseSummary<T: TestType> {
     Ignored {
         /// Name of the test case
         name: String,
+        /// Block the test case forked at, see [`crate::package_tests::TestCase::block_number`]
+        block_number: Option<u64>,
     },
     /// Test case skipped due to exit first or execution interrupted, test result is ignored.
     Interrupted {},
@@ -165,6 +171,18 @@ impl<T: TestType> TestCaseSummary<T> {
             TestCaseSummary::Failed { name, .. }
             | TestCaseSummary::Passed { name, .. }
             | TestCaseSummary::Ignored { name, .. } => Some(name),
+            TestCaseSummary::Interrupted { .. } | TestCaseSummary::ExcludedFromPartition { .. } => {
+                None
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn block_number(&self) -> Option<u64> {
+        match self {
+            TestCaseSummary::Failed { block_number, .. }
+            | TestCaseSummary::Passed { block_number, .. }
+            | TestCaseSummary::Ignored { block_number, .. } => *block_number,
             TestCaseSummary::Interrupted { .. } | TestCaseSummary::ExcludedFromPartition { .. } => {
                 None
             }
@@ -206,6 +224,7 @@ impl TestCaseSummary<Fuzzing> {
         match last {
             TestCaseSummary::Passed {
                 name,
+                block_number,
                 msg,
                 gas_info: _,
                 used_resources: _,
@@ -224,6 +243,7 @@ impl TestCaseSummary<Fuzzing> {
 
                 TestCaseSummary::Passed {
                     name,
+                    block_number,
                     msg,
                     gas_info: GasFuzzingInfo::new(gas_usages.as_ref()),
                     used_resources: UsedResources::default(),
@@ -234,12 +254,14 @@ impl TestCaseSummary<Fuzzing> {
             }
             TestCaseSummary::Failed {
                 name,
+                block_number,
                 msg,
                 fuzzer_args,
                 debugging_trace,
                 test_statistics: (),
             } => TestCaseSummary::Failed {
                 name,
+                block_number,
                 msg,
                 fuzzer_args,
                 test_statistics: FuzzingStatistics {
@@ -247,7 +269,9 @@ impl TestCaseSummary<Fuzzing> {
                 },
                 debugging_trace,
             },
-            TestCaseSummary::Ignored { name } => TestCaseSummary::Ignored { name: name.clone() },
+            TestCaseSummary::Ignored { name, block_number } => {
+                TestCaseSummary::Ignored { name, block_number }
+            }
             TestCaseSummary::Interrupted {} => TestCaseSummary::Interrupted {},
             TestCaseSummary::ExcludedFromPartition {} => TestCaseSummary::ExcludedFromPartition {},
         }
@@ -386,6 +410,7 @@ impl TestCaseSummary<Single> {
         gas_report_enabled: bool,
     ) -> Self {
         let name = test_case.name.clone();
+        let block_number = test_case.block_number;
         let trace_components = trace_args.to_components();
         // `ContractsDataStore` is expensive to build and is needed only by gas report and debugging trace.
         // Keep this lazy so normal test runs do not parse and extract contract artifacts for every test case.
@@ -425,6 +450,7 @@ impl TestCaseSummary<Single> {
                 ExpectedTestResult::Success => {
                     let summary = TestCaseSummary::Passed {
                         name,
+                        block_number,
                         msg: build_readable_text(&data),
                         test_statistics: (),
                         gas_info,
@@ -441,6 +467,7 @@ impl TestCaseSummary<Single> {
                 }
                 ExpectedTestResult::Panics(expected_panic_value) => TestCaseSummary::Failed {
                     name,
+                    block_number,
                     msg: Some(build_expected_panic_message(expected_panic_value)),
                     fuzzer_args,
                     test_statistics: (),
@@ -450,6 +477,7 @@ impl TestCaseSummary<Single> {
             RunStatus::Panic(value) => match &test_case.config.expected_result {
                 ExpectedTestResult::Success => TestCaseSummary::Failed {
                     name: name.clone(),
+                    block_number,
                     msg: build_readable_text(&value).map(|msg| {
                         add_test_backtrace_footer(
                             msg,
@@ -482,6 +510,7 @@ impl TestCaseSummary<Single> {
 
                         TestCaseSummary::Passed {
                             name,
+                            block_number,
                             msg: backtrace_msg,
                             test_statistics: (),
                             gas_info,
@@ -497,6 +526,7 @@ impl TestCaseSummary<Single> {
                     } else {
                         TestCaseSummary::Failed {
                             name: name.clone(),
+                            block_number,
                             msg: msg.map(|msg| {
                                 add_test_backtrace_footer(
                                     msg,
@@ -566,6 +596,14 @@ impl AnyTestCaseSummary {
         match self {
             AnyTestCaseSummary::Fuzzing(case) => case.name(),
             AnyTestCaseSummary::Single(case) => case.name(),
+        }
+    }
+
+    #[must_use]
+    pub fn block_number(&self) -> Option<u64> {
+        match self {
+            AnyTestCaseSummary::Fuzzing(case) => case.block_number(),
+            AnyTestCaseSummary::Single(case) => case.block_number(),
         }
     }
 

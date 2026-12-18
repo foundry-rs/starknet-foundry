@@ -204,6 +204,7 @@ mod tests {
             test_cases: vec![
                 TestCaseWithResolvedConfig {
                     name: "crate1::do_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -217,6 +218,7 @@ mod tests {
                 },
                 TestCaseWithResolvedConfig {
                     name: "crate2::run_other_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -230,6 +232,7 @@ mod tests {
                 },
                 TestCaseWithResolvedConfig {
                     name: "outer::crate2::execute_next_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -243,6 +246,7 @@ mod tests {
                 },
                 TestCaseWithResolvedConfig {
                     name: "thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -277,6 +281,7 @@ mod tests {
             filtered.test_cases,
             vec![TestCaseWithResolvedConfig {
                 name: "crate1::do_thing".to_string(),
+                block_number: None,
                 test_details: TestDetails::default(),
 
                 config: TestCaseResolvedConfig {
@@ -308,6 +313,7 @@ mod tests {
             filtered.test_cases,
             vec![TestCaseWithResolvedConfig {
                 name: "crate2::run_other_thing".to_string(),
+                block_number: None,
                 test_details: TestDetails::default(),
 
                 config: TestCaseResolvedConfig {
@@ -340,6 +346,7 @@ mod tests {
             vec![
                 TestCaseWithResolvedConfig {
                     name: "crate1::do_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -353,6 +360,7 @@ mod tests {
                 },
                 TestCaseWithResolvedConfig {
                     name: "crate2::run_other_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -366,6 +374,7 @@ mod tests {
                 },
                 TestCaseWithResolvedConfig {
                     name: "outer::crate2::execute_next_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -379,6 +388,7 @@ mod tests {
                 },
                 TestCaseWithResolvedConfig {
                     name: "thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -428,6 +438,7 @@ mod tests {
             vec![
                 TestCaseWithResolvedConfig {
                     name: "crate1::do_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -441,6 +452,7 @@ mod tests {
                 },
                 TestCaseWithResolvedConfig {
                     name: "crate2::run_other_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -454,6 +466,7 @@ mod tests {
                 },
                 TestCaseWithResolvedConfig {
                     name: "outer::crate2::execute_next_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -467,6 +480,7 @@ mod tests {
                 },
                 TestCaseWithResolvedConfig {
                     name: "thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -541,6 +555,7 @@ mod tests {
             test_cases: vec![
                 TestCaseWithResolvedConfig {
                     name: "crate1::do_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -554,6 +569,7 @@ mod tests {
                 },
                 TestCaseWithResolvedConfig {
                     name: "crate2::run_other_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -567,6 +583,7 @@ mod tests {
                 },
                 TestCaseWithResolvedConfig {
                     name: "outer::crate3::run_other_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -580,6 +597,7 @@ mod tests {
                 },
                 TestCaseWithResolvedConfig {
                     name: "do_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -645,6 +663,7 @@ mod tests {
             filtered.test_cases,
             vec![TestCaseWithResolvedConfig {
                 name: "do_thing".to_string(),
+                block_number: None,
                 test_details: TestDetails::default(),
 
                 config: TestCaseResolvedConfig {
@@ -676,6 +695,7 @@ mod tests {
             filtered.test_cases,
             vec![TestCaseWithResolvedConfig {
                 name: "crate1::do_thing".to_string(),
+                block_number: None,
                 test_details: TestDetails::default(),
 
                 config: TestCaseResolvedConfig {
@@ -723,6 +743,7 @@ mod tests {
             filtered.test_cases,
             vec![TestCaseWithResolvedConfig {
                 name: "outer::crate3::run_other_thing".to_string(),
+                block_number: None,
                 test_details: TestDetails::default(),
 
                 config: TestCaseResolvedConfig {
@@ -738,6 +759,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::too_many_lines)]
     fn filtering_with_only_ignored() {
         let mocked_tests = TestTargetWithResolvedConfig {
             sierra_program: program_for_testing(),
@@ -749,6 +771,7 @@ mod tests {
             test_cases: vec![
                 TestCaseWithResolvedConfig {
                     name: "crate1::do_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -762,6 +785,7 @@ mod tests {
                 },
                 TestCaseWithResolvedConfig {
                     name: "crate2::run_other_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -775,6 +799,7 @@ mod tests {
                 },
                 TestCaseWithResolvedConfig {
                     name: "outer::crate3::run_other_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -788,6 +813,7 @@ mod tests {
                 },
                 TestCaseWithResolvedConfig {
                     name: "do_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -821,6 +847,7 @@ mod tests {
             vec![
                 TestCaseWithResolvedConfig {
                     name: "crate2::run_other_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -834,6 +861,7 @@ mod tests {
                 },
                 TestCaseWithResolvedConfig {
                     name: "outer::crate3::run_other_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -862,6 +890,7 @@ mod tests {
             test_cases: vec![
                 TestCaseWithResolvedConfig {
                     name: "crate1::do_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -875,6 +904,7 @@ mod tests {
                 },
                 TestCaseWithResolvedConfig {
                     name: "crate2::run_other_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -888,6 +918,7 @@ mod tests {
                 },
                 TestCaseWithResolvedConfig {
                     name: "outer::crate3::run_other_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -901,6 +932,7 @@ mod tests {
                 },
                 TestCaseWithResolvedConfig {
                     name: "do_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -934,6 +966,7 @@ mod tests {
             vec![
                 TestCaseWithResolvedConfig {
                     name: "crate1::do_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -947,6 +980,7 @@ mod tests {
                 },
                 TestCaseWithResolvedConfig {
                     name: "crate2::run_other_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -960,6 +994,7 @@ mod tests {
                 },
                 TestCaseWithResolvedConfig {
                     name: "outer::crate3::run_other_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
@@ -973,6 +1008,7 @@ mod tests {
                 },
                 TestCaseWithResolvedConfig {
                     name: "do_thing".to_string(),
+                    block_number: None,
                     test_details: TestDetails::default(),
 
                     config: TestCaseResolvedConfig {
