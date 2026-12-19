@@ -24,6 +24,7 @@ use std::process::ExitCode;
 
 pub mod explorer;
 pub mod starkloupe;
+pub mod starkscan;
 pub mod voyager;
 
 use explorer::ContractIdentifier;
@@ -66,7 +67,7 @@ pub struct ContractIdentifierArgs {
 
 #[derive(Args)]
 pub struct VerifyCommonArgs {
-    /// Provider used for the verification [possible values: starkloupe, voyager]
+    /// Provider used for the verification [possible values: starkloupe, voyager, starkscan]
     #[arg(short, long, value_parser = parse_verifier)]
     pub verifier: Verifier,
 
@@ -77,6 +78,10 @@ pub struct VerifyCommonArgs {
     /// Assume "yes" as answer to confirmation prompt and run non-interactively
     #[arg(long, default_value = "false", requires = "verifier")]
     pub confirm_verification: bool,
+
+    /// Publish matching source on Starkscan after exact verification (Starkscan only)
+    #[arg(long, default_value = "false", requires = "verifier")]
+    pub publish_source: bool,
 }
 
 impl ContractIdentifierArgs {
@@ -97,6 +102,7 @@ impl ContractIdentifierArgs {
 pub enum Verifier {
     Starkloupe,
     Voyager,
+    Starkscan,
 }
 
 impl fmt::Display for Verifier {
@@ -104,6 +110,7 @@ impl fmt::Display for Verifier {
         match *self {
             Verifier::Starkloupe => write!(f, "starkloupe"),
             Verifier::Voyager => write!(f, "voyager"),
+            Verifier::Starkscan => write!(f, "starkscan"),
         }
     }
 }
@@ -225,14 +232,20 @@ pub async fn verify(args: Verify, config: CastConfig, ui: &UI) -> Result<ExitCod
         ui,
     )?;
 
+    let common_verifier_for_name = common.verifier.clone();
     let result = verify_contract(
         common,
         contract_identifier,
-        resolved_contract_name,
+        if matches!(common_verifier_for_name, Verifier::Starkscan) {
+            contract_name
+        } else {
+            resolved_contract_name
+        },
         scarb_package,
         &provider,
         network,
         workspace_dir.to_path_buf(),
+        &config.scarb_profile,
         ui,
     )
     .await;
@@ -249,8 +262,12 @@ pub async fn verify_contract(
     provider: &JsonRpcClient<HttpTransport>,
     network: Network,
     workspace_dir: Utf8PathBuf,
+    build_profile: &str,
     ui: &UI,
 ) -> Result<VerifyResponse> {
+    if common.publish_source && !matches!(common.verifier, Verifier::Starkscan) {
+        bail!("--publish-source applies only to the Starkscan verifier");
+    }
     // Handle test_files warning for Starkloupe
     if matches!(common.verifier, Verifier::Starkloupe) && common.test_files {
         ui.print_warning("The `--test-files` option is ignored for Starkloupe verifier");
@@ -258,6 +275,36 @@ pub async fn verify_contract(
 
     // Create verifier instance, gather files, and perform verification
     match common.verifier {
+        Verifier::Starkscan => {
+            if common.test_files {
+                bail!("--test-files applies only to the Voyager verifier");
+            }
+            let prepared = starkscan::prepare(
+                network,
+                workspace_dir,
+                contract_identifier,
+                &contract_name,
+                scarb_package,
+                build_profile,
+                provider,
+            )
+            .await?;
+            if common.publish_source {
+                ui.print_warning("Matching source will be published after exact verification. Public files may be copied permanently. See https://starkscan.co/terms (section 3.6)");
+            }
+            display_files_and_confirm(
+                &common.verifier,
+                prepared.files.clone(),
+                common.confirm_verification,
+                ui,
+            )?;
+            let job = prepared.submit(common.publish_source).await?;
+            Ok(VerifyResponse {
+                message: format!(
+                    "{contract_name} submitted to Starkscan; exact verification is pending. Check the result with: starkscan --chain SN_MAIN verify status {job}"
+                ),
+            })
+        }
         Verifier::Starkloupe => {
             let starkloupe =
                 StarkloupeVerificationInterface::new(network, workspace_dir, provider, ui)?;

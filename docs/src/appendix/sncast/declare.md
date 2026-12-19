@@ -126,3 +126,9 @@ Optional.
 
 Include test files under `src/` for verification. Only applies to `voyager`.
 Requires [`--verifier`](#--verifier--v-verifier) flag to be used.
+
+## `--publish-source`
+
+Optional. Applies only when `--verifier starkscan` is selected.
+Publish matching source after exact verification. Source remains private when
+this flag is omitted. See the [verification guide](../../starknet/verify.md#starkscan).
