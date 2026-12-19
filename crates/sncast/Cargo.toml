@@ -9,6 +9,8 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+tar.workspace = true
+flate2.workspace = true
 anyhow.workspace = true
 camino.workspace = true
 bigdecimal.workspace = true

@@ -437,16 +437,25 @@ async fn verify_after_declare(
 
     let network = resolve_verification_network(rpc, provider, config).await?;
 
+    let starkscan = matches!(
+        verify_args.verifier,
+        crate::starknet_commands::verify::Verifier::Starkscan
+    );
     verify_contract(
         verify_args,
         ContractIdentifier::ClassHash {
             class_hash: class_hash.to_fixed_hex_string(),
         },
-        contract_name_from_module_path(contract_name).to_string(),
+        if starkscan {
+            contract_name.to_string()
+        } else {
+            contract_name_from_module_path(contract_name).to_string()
+        },
         package,
         provider,
         network,
         workspace_dir.to_path_buf(),
+        &config.scarb_profile,
         ui,
     )
     .await

@@ -1,0 +1,598 @@
+//! Bridge to the released Starkscan packaging and submission implementation.
+//!
+//! Keep source normalization, locked dependency material and upload recovery in
+//! one maintained client rather than reimplementing that protocol in sncast.
+use anyhow::{Context, Result, anyhow, bail, ensure};
+use flate2::read::GzDecoder;
+use semver::Version;
+use serde_json::Value;
+use std::ffi::OsString;
+use std::fs::File;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+use tempfile::TempDir;
+use tokio::process::Command;
+
+const API_URL: &str = "https://api.starkscan.co";
+const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_EXPANDED_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_PATHS: usize = 10_000;
+
+pub struct Selection {
+    pub source: PathBuf,
+    pub package: String,
+    pub target: String,
+    pub artifact: String,
+    pub module: String,
+    pub class_hash: String,
+    pub policy: String,
+    pub scarb: PathBuf,
+}
+
+pub struct PreparedPackage {
+    directory: TempDir,
+    cli: PathBuf,
+    package: PathBuf,
+    archive: PathBuf,
+    pub files: Vec<String>,
+}
+
+/// Only released, explicitly supported compiler policies may be selected.
+/// The official client independently validates the full compiler identity.
+pub fn policy_for_scarb(version: &str) -> Result<&'static str> {
+    let policy = match version {
+        "2.6.3" => "starkscan-exact-v1",
+        "2.10.1" => "starkscan-exact-v2",
+        "2.11.2" => "starkscan-exact-v3",
+        "2.16.1" => "starkscan-exact-v4",
+        "2.15.0" => "starkscan-exact-v5",
+        "2.17.0" => "starkscan-exact-v6",
+        "2.4.1" => "starkscan-exact-v7",
+        "2.9.4" => "starkscan-exact-v8",
+        "2.12.0" => "starkscan-exact-v9",
+        "2.6.4" => "starkscan-exact-v10",
+        "2.11.4" => "starkscan-exact-v11",
+        "2.12.2" => "starkscan-exact-v12",
+        "2.16.0" => "starkscan-exact-v13",
+        "2.5.1" => "starkscan-exact-v14",
+        "2.8.4" => "starkscan-exact-v15",
+        "2.15.1" => "starkscan-exact-v16",
+        "2.4.3" => "starkscan-exact-v17",
+        "2.14.0" => "starkscan-exact-v18",
+        "2.9.1" => "starkscan-exact-v19",
+        "2.9.2" => "starkscan-exact-v20",
+        "2.12.1" => "starkscan-exact-v21",
+        "2.13.1" => "starkscan-exact-v22",
+        "2.18.0" => "starkscan-exact-v23",
+        "2.19.0" => "starkscan-exact-v24",
+        "2.20.0" => "starkscan-exact-v25",
+        "2.21.0" => "starkscan-exact-v26",
+        "2.22.0" => "starkscan-exact-v27",
+        _ => bail!(
+            "Scarb {version} has no supported Starkscan policy; check https://starkscan.co/docs/api/contract-verification"
+        ),
+    };
+    Ok(policy)
+}
+
+pub fn check_cli_version(output: &[u8]) -> Result<()> {
+    let text = std::str::from_utf8(output).context("Invalid starkscan --version output")?;
+    let version = text
+        .trim()
+        .strip_prefix("starkscan ")
+        .context("Unexpected starkscan --version output")?;
+    let version = Version::parse(version).context("Invalid Starkscan CLI version")?;
+    ensure!(
+        version >= Version::new(0, 7, 2) && version.pre.is_empty(),
+        "Install released Starkscan CLI 0.7.2 or newer: npm install --global @starkscan/cli"
+    );
+    Ok(())
+}
+
+fn safe_cli_error(bytes: &[u8], api_key: Option<&str>) -> String {
+    let mut message = String::from_utf8_lossy(bytes).into_owned();
+    if let Some(key) = api_key.filter(|key| !key.is_empty()) {
+        message = message.replace(key, "[REDACTED]");
+    }
+    message.chars().take(8192).collect()
+}
+
+async fn execute(
+    cli: &Path,
+    directory: &Path,
+    args: &[OsString],
+    api_key: Option<&str>,
+) -> Result<Value> {
+    let mut command = Command::new(cli);
+    command
+        .current_dir(directory)
+        .args([
+            "--base-url",
+            API_URL,
+            "--chain",
+            "SN_MAIN",
+            "--output-format",
+            "json",
+        ])
+        .args(args)
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
+    command
+        .env_remove("STARKSCAN_API_KEY")
+        .env_remove("MEZCAL_API_KEY");
+    if let Some(key) = api_key {
+        command.env("STARKSCAN_API_KEY", key);
+    }
+    let output = tokio::time::timeout(Duration::from_secs(600), command.output())
+        .await
+        .context(
+            "Starkscan CLI timed out; do not create another submission before checking job state",
+        )?
+        .context("Run Starkscan CLI 0.7.2+; install it with npm install --global @starkscan/cli")?;
+    ensure!(
+        output.stdout.len() <= 4 * 1024 * 1024 && output.stderr.len() <= 4 * 1024 * 1024,
+        "Starkscan CLI output exceeded the supported limit"
+    );
+    if !output.status.success() {
+        bail!(
+            "Starkscan CLI failed: {}",
+            safe_cli_error(
+                if output.stderr.is_empty() {
+                    &output.stdout
+                } else {
+                    &output.stderr
+                },
+                api_key
+            )
+        );
+    }
+    let envelope: Value =
+        serde_json::from_slice(&output.stdout).context("Invalid Starkscan CLI JSON output")?;
+    ensure!(
+        envelope.get("ok").and_then(Value::as_bool) == Some(true),
+        "Starkscan CLI did not report success"
+    );
+    envelope
+        .get("data")
+        .cloned()
+        .context("Starkscan CLI JSON omitted data")
+}
+
+fn archive_paths(path: &Path) -> Result<Vec<String>> {
+    let file = File::open(path).context("Read prepared Starkscan archive")?;
+    ensure!(
+        file.metadata()?.len() <= MAX_ARCHIVE_BYTES,
+        "Starkscan archive exceeds 64 MiB"
+    );
+    let decoder = GzDecoder::new(file).take(MAX_EXPANDED_BYTES + 1);
+    let mut archive = tar::Archive::new(decoder);
+    let mut files = Vec::new();
+    let mut total = 0_u64;
+    for entry in archive.entries()? {
+        let entry = entry?;
+        ensure!(
+            entry.header().entry_type().is_file(),
+            "Starkscan archive contains a non-regular entry"
+        );
+        total = total
+            .checked_add(entry.size())
+            .context("Starkscan archive size overflow")?;
+        ensure!(
+            total <= MAX_EXPANDED_BYTES && files.len() < MAX_PATHS,
+            "Starkscan archive exceeds inspection limits"
+        );
+        let path = entry.path()?;
+        ensure!(
+            path.components()
+                .all(|part| matches!(part, std::path::Component::Normal(_))),
+            "Starkscan archive contains an unsafe path"
+        );
+        files.push(
+            path.to_str()
+                .context("Starkscan archive path is not UTF-8")?
+                .to_owned(),
+        );
+    }
+    ensure!(!files.is_empty(), "Starkscan archive contains no files");
+    files.sort();
+    ensure!(
+        files.windows(2).all(|pair| pair[0] != pair[1]),
+        "Starkscan archive contains duplicate paths"
+    );
+    Ok(files)
+}
+
+impl PreparedPackage {
+    pub async fn prepare(cli: PathBuf, selection: Selection) -> Result<Self> {
+        let output = tokio::time::timeout(
+            Duration::from_secs(15),
+            Command::new(&cli)
+                .arg("--version")
+                .stdin(Stdio::null())
+                .env_remove("STARKSCAN_API_KEY")
+                .env_remove("MEZCAL_API_KEY")
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await
+        .context("starkscan --version timed out")?
+        .context("Install Starkscan CLI 0.7.2+: npm install --global @starkscan/cli")?;
+        ensure!(output.status.success(), "starkscan --version failed");
+        check_cli_version(&output.stdout)?;
+        let directory = tempfile::Builder::new()
+            .prefix("sncast-starkscan-")
+            .tempdir()?;
+        let package = directory.path().join("package.json");
+        let archive = directory.path().join("source.tar.gz");
+        let mut args = vec![OsString::from("verify"), OsString::from("prepare")];
+        for (flag, value) in [
+            ("--source", selection.source.as_os_str()),
+            ("--output", package.as_os_str()),
+            ("--archive", archive.as_os_str()),
+            ("--package", std::ffi::OsStr::new(&selection.package)),
+            ("--target-name", std::ffi::OsStr::new(&selection.target)),
+            ("--artifact-id", std::ffi::OsStr::new(&selection.artifact)),
+            ("--module-path", std::ffi::OsStr::new(&selection.module)),
+            ("--class-hash", std::ffi::OsStr::new(&selection.class_hash)),
+            (
+                "--toolchain-policy-id",
+                std::ffi::OsStr::new(&selection.policy),
+            ),
+            ("--scarb", selection.scarb.as_os_str()),
+            ("--profile", std::ffi::OsStr::new("release")),
+            ("--source-visibility", std::ffi::OsStr::new("private")),
+            (
+                "--retention-policy-id",
+                std::ffi::OsStr::new("private-24h-v1"),
+            ),
+        ] {
+            args.push(flag.into());
+            args.push(value.to_owned());
+        }
+        let data = execute(&cli, &selection.source, &args, None).await?;
+        ensure!(
+            data.get("packageWritten").and_then(Value::as_bool) == Some(true)
+                && data.get("archiveWritten").and_then(Value::as_bool) == Some(true),
+            "Starkscan CLI did not prepare the source bundle"
+        );
+        // Inspect the immutable prepared bundle, not a second scan of the workspace.
+        let files = archive_paths(&archive)?;
+        Ok(Self {
+            directory,
+            cli,
+            package,
+            archive,
+            files,
+        })
+    }
+
+    pub async fn submit(self, publish_source: bool) -> Result<String> {
+        let api_key = std::env::var("STARKSCAN_API_KEY").context(
+            "Set STARKSCAN_API_KEY using a workspace key from https://starkscan.co/settings/api-keys"
+        )?;
+        ensure!(
+            !api_key.trim().is_empty(),
+            "STARKSCAN_API_KEY must not be empty"
+        );
+        self.submit_with_key(publish_source, &api_key).await
+    }
+
+    async fn submit_with_key(self, publish_source: bool, api_key: &str) -> Result<String> {
+        let key = format!("sncast-{:032x}", rand::random::<u128>());
+        let mut args: Vec<OsString> = vec![
+            "verify".into(),
+            "submit".into(),
+            self.package.as_os_str().to_owned(),
+            "--archive".into(),
+            self.archive.as_os_str().to_owned(),
+            "--visibility".into(),
+            "private".into(),
+            "--idempotency-key".into(),
+            key.clone().into(),
+        ];
+        if publish_source {
+            args.push("--publish-source".into());
+        }
+        let response = execute(&self.cli, self.directory.path(), &args, Some(api_key))
+            .await
+            .and_then(|data| {
+                let job = data
+                    .get("jobId")
+                    .and_then(Value::as_str)
+                    .context("Starkscan response omitted jobId")?;
+                ensure!(
+                    job.starts_with("vrf_")
+                        && job.len() <= 128
+                        && job
+                            .bytes()
+                            .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-'),
+                    "Starkscan returned an invalid job reference"
+                );
+                Ok(job.to_owned())
+            });
+        match response {
+            Ok(job) => Ok(job),
+            Err(error) => {
+                let directory = self.directory.keep();
+                let publication = if publish_source {
+                    " --publish-source"
+                } else {
+                    ""
+                };
+                Err(anyhow!(
+                    "{error:#}. Keep the prepared package at {} and replay only that same package with --idempotency-key {key}{publication}. If a job ID is known, check its state first. If the creation response was lost, replay the identical request with this same key; do not create a different job",
+                    directory.display()
+                ))
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flate2::{Compression, write::GzEncoder};
+
+    #[test]
+    fn released_cli_version_is_required() {
+        for v in ["0.7.2", "0.8.0", "1.0.0"] {
+            check_cli_version(format!("starkscan {v}\n").as_bytes()).unwrap();
+        }
+        for v in [
+            "starkscan 0.7.1",
+            "starkscan 0.6.0",
+            "starkscan 0.7.2-beta.1",
+            "other 0.7.2",
+        ] {
+            assert!(check_cli_version(v.as_bytes()).is_err());
+        }
+    }
+
+    #[test]
+    fn compiler_policies_do_not_guess_new_versions() {
+        assert_eq!(policy_for_scarb("2.22.0").unwrap(), "starkscan-exact-v27");
+        assert_eq!(policy_for_scarb("2.15.1").unwrap(), "starkscan-exact-v16");
+        assert_eq!(policy_for_scarb("2.6.3").unwrap(), "starkscan-exact-v1");
+        for v in ["2.23.0", "2.22.0-rc.1", "2.22"] {
+            assert!(policy_for_scarb(v).is_err());
+        }
+    }
+
+    #[test]
+    fn inspect_prepared_archive_without_extracting_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("source.tar.gz");
+        let encoder = GzEncoder::new(File::create(&path).unwrap(), Compression::default());
+        let mut archive = tar::Builder::new(encoder);
+        for name in ["src/contract.cairo", "Scarb.toml"] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(3);
+            header.set_mode(0o600);
+            header.set_cksum();
+            archive.append_data(&mut header, name, &b"abc"[..]).unwrap();
+        }
+        archive.into_inner().unwrap().finish().unwrap();
+        assert_eq!(
+            archive_paths(&path).unwrap(),
+            ["Scarb.toml", "src/contract.cairo"]
+        );
+        assert!(!dir.path().join("src").exists());
+    }
+
+    #[test]
+    fn duplicate_and_link_archive_entries_fail_closed() {
+        for symlink in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("source.tar.gz");
+            let encoder = GzEncoder::new(File::create(&path).unwrap(), Compression::default());
+            let mut archive = tar::Builder::new(encoder);
+            let mut header = tar::Header::new_gnu();
+            header.set_mode(0o600);
+            if symlink {
+                header.set_entry_type(tar::EntryType::Symlink);
+                header.set_size(0);
+                header.set_link_name("/etc/passwd").unwrap();
+                header.set_cksum();
+                archive
+                    .append_data(&mut header, "link", std::io::empty())
+                    .unwrap();
+            } else {
+                for _ in 0..2 {
+                    header.set_size(1);
+                    header.set_cksum();
+                    archive
+                        .append_data(&mut header, "Scarb.toml", &b"a"[..])
+                        .unwrap();
+                }
+            }
+            archive.into_inner().unwrap().finish().unwrap();
+            assert!(archive_paths(&path).is_err());
+        }
+    }
+
+    #[test]
+    fn empty_archive_is_not_a_source_bundle() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("source.tar.gz");
+        let encoder = GzEncoder::new(File::create(&path).unwrap(), Compression::default());
+        let mut archive = tar::Builder::new(encoder);
+        archive.finish().unwrap();
+        archive.into_inner().unwrap().finish().unwrap();
+        assert!(archive_paths(&path).is_err());
+    }
+
+    #[cfg(unix)]
+    fn fake_cli(directory: &Path, fail_submission: bool) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let fixture = directory.join("fixture.tar.gz");
+        let encoder = GzEncoder::new(File::create(fixture).unwrap(), Compression::default());
+        let mut archive = tar::Builder::new(encoder);
+        let mut header = tar::Header::new_gnu();
+        header.set_mode(0o600);
+        header.set_size(3);
+        header.set_cksum();
+        archive
+            .append_data(&mut header, "Scarb.toml", &b"abc"[..])
+            .unwrap();
+        archive.into_inner().unwrap().finish().unwrap();
+        if fail_submission {
+            std::fs::write(directory.join("fail"), "").unwrap();
+        }
+        let path = directory.join("starkscan");
+        std::fs::write(
+            &path,
+            r#"#!/bin/sh
+set -eu
+base="$(dirname "$0")"
+if [ "$1" = "--version" ]; then printf 'starkscan 0.7.2\n'; exit 0; fi
+printf '%s\n' "$@" > "$base/args"
+action=''
+out=''
+archive=''
+while [ "$#" -gt 0 ]; do
+ case "$1" in
+  prepare|submit) action="$1"; shift ;;
+  --output) out="$2"; shift 2 ;;
+  --archive) archive="$2"; shift 2 ;;
+  *) shift ;;
+ esac
+done
+if [ "$action" = prepare ]; then
+ [ -z "${STARKSCAN_API_KEY:-}" ] || exit 90
+ cp "$base/fixture.tar.gz" "$archive"
+ printf '{}' > "$out"
+ printf '{"ok":true,"data":{"packageWritten":true,"archiveWritten":true}}'
+elif [ "$action" = submit ]; then
+ [ "${STARKSCAN_API_KEY:-}" = 'test-only-not-a-credential' ] || exit 91
+ if [ -f "$base/fail" ]; then
+  printf 'upload interrupted for vrf_example: %s' "$STARKSCAN_API_KEY" >&2
+  exit 1
+ fi
+ printf '{"ok":true,"data":{"jobId":"vrf_example"}}'
+else exit 92
+fi
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        path
+    }
+
+    #[cfg(unix)]
+    fn selection(source: &Path) -> Selection {
+        Selection {
+            source: source.to_owned(),
+            package: "example".into(),
+            target: "example".into(),
+            artifact: "example_Distributor".into(),
+            module: "example::Distributor".into(),
+            class_hash: "0x1".into(),
+            policy: "starkscan-exact-v27".into(),
+            scarb: source.join("scarb"),
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn submission_keeps_keys_out_of_args_and_requires_publication_opt_in() {
+        for publish in [false, true] {
+            let fixture = tempfile::tempdir().unwrap();
+            let cli = fake_cli(fixture.path(), false);
+            let prepared = PreparedPackage::prepare(cli, selection(fixture.path()))
+                .await
+                .unwrap();
+            let private = prepared.directory.path().to_owned();
+            assert_eq!(prepared.files, ["Scarb.toml"]);
+            let job = prepared
+                .submit_with_key(publish, "test-only-not-a-credential")
+                .await
+                .unwrap();
+            assert_eq!(job, "vrf_example");
+            assert!(!private.exists());
+            let args = std::fs::read_to_string(fixture.path().join("args")).unwrap();
+            assert!(!args.contains("test-only-not-a-credential"));
+            assert_eq!(args.lines().any(|arg| arg == "--publish-source"), publish);
+            assert!(args.contains("https://api.starkscan.co\n--chain\nSN_MAIN"));
+            assert!(args.contains("--visibility\nprivate"));
+            assert!(args.contains("--idempotency-key\nsncast-"));
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn failed_submission_preserves_exact_private_package_and_retry_key() {
+        for publish in [false, true] {
+            let fixture = tempfile::tempdir().unwrap();
+            let cli = fake_cli(fixture.path(), true);
+            let prepared = PreparedPackage::prepare(cli, selection(fixture.path()))
+                .await
+                .unwrap();
+            let private = prepared.directory.path().to_owned();
+            let error = prepared
+                .submit_with_key(publish, "test-only-not-a-credential")
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(private.join("package.json").is_file());
+            assert!(private.join("source.tar.gz").is_file());
+            assert!(error.contains("vrf_example"));
+            assert!(error.contains("--idempotency-key sncast-"));
+            assert!(!error.contains("test-only-not-a-credential"));
+            assert!(error.contains("[REDACTED]"));
+            assert_eq!(error.contains("--publish-source"), publish);
+            std::fs::remove_dir_all(private).unwrap();
+        }
+    }
+
+    /// Optional interoperability check against a separately installed official
+    /// CLI. Prepares local source only: never creates or uploads a hosted job.
+    #[cfg(unix)]
+    #[tokio::test]
+    #[ignore = "set SNCAST_STARKSCAN_TEST_CLI to a released Starkscan executable"]
+    async fn released_cli_prepares_source_without_a_hosted_job() {
+        let cli = PathBuf::from(
+            std::env::var_os("SNCAST_STARKSCAN_TEST_CLI").expect("released CLI path"),
+        );
+        let source = tempfile::tempdir().unwrap();
+        std::fs::create_dir(source.path().join("src")).unwrap();
+        std::fs::write(
+            source.path().join("Scarb.toml"),
+            r#"[package]
+name = "example"
+version = "0.1.0"
+edition = "2024_07"
+cairo-version = "=2.22.0"
+[dependencies]
+starknet = "2.22.0"
+[[target.starknet-contract]]
+sierra = true
+"#,
+        )
+        .unwrap();
+        std::fs::write(
+            source.path().join("Scarb.lock"),
+            "version = 1\n\n[[package]]\nname = \"example\"\nversion = \"0.1.0\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            source.path().join("src/lib.cairo"),
+            "#[starknet::contract]\nmod Distributor { #[storage] struct Storage {} }\n",
+        )
+        .unwrap();
+        let prepared = PreparedPackage::prepare(cli, selection(source.path()))
+            .await
+            .unwrap();
+        assert_eq!(
+            prepared.files,
+            ["Scarb.lock", "Scarb.toml", "src/lib.cairo"]
+        );
+        let package: Value =
+            serde_json::from_slice(&std::fs::read(&prepared.package).unwrap()).unwrap();
+        assert_eq!(package["toolchainPolicyId"], "starkscan-exact-v27");
+        assert_eq!(package["sourceVisibility"], "private");
+        assert_ne!(package["publishSource"], true);
+        // Deliberately do not call submit: no hosted verification or publication.
+    }
+}
