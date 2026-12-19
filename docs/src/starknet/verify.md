@@ -9,7 +9,8 @@ The verification provider guarantees that the submitted source code aligns with 
 For detailed CLI description, see [verify command reference](../appendix/sncast/verify.md).
 
 > ⚠️ **Warning**
-> Please be aware that submitting the source code means it will be publicly exposed through the provider's APIs.
+> Review the selected provider's publication policy before submitting source.
+> Starkscan keeps it private unless you explicitly pass `--publish-source`.
 
 ## Verification Providers
 
@@ -23,6 +24,7 @@ Starkscan verifies locked Scarb builds against finalized Mainnet class declarati
 Install its released client once with `npm install --global @starkscan/cli@0.7.2`
 and make `starkscan` available on `PATH`. `sncast` uses that client for source
 packaging, locked dependency material and authenticated submission.
+Use Linux or macOS; on Windows, follow the [WSL installation guide](../getting-started/installation.md#windows).
 
 Set `STARKSCAN_API_KEY` in your environment using a workspace key from
 [Starkscan API keys](https://starkscan.co/settings/api-keys). Never pass the key

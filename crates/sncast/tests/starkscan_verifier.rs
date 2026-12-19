@@ -1,5 +1,6 @@
 //! These command tests use the compiled sncast executable, a fake Starkscan
 //! client and explicit loopback RPC. No Devnet or hosted verification is used.
+//! Run with the Scarb version pinned in the repository `.tool-versions` (2.22.0).
 #![cfg(unix)]
 
 use flate2::{Compression, write::GzEncoder};

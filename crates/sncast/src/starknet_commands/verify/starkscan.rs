@@ -52,7 +52,7 @@ pub async fn prepare(
     workspace_dir: Utf8PathBuf,
     identifier: ContractIdentifier,
     contract_name: &str,
-    package_name: &Option<String>,
+    package_name: Option<String>,
     profile: &str,
     provider: &JsonRpcClient<HttpTransport>,
 ) -> Result<PreparedPackage> {
@@ -66,7 +66,7 @@ pub async fn prepare(
     );
     let manifest = get_scarb_manifest_for(&workspace_dir)?;
     let metadata = get_scarb_metadata(&manifest)?;
-    let package = get_package_metadata(&manifest, package_name)?;
+    let package = get_package_metadata(&manifest, &package_name)?;
     let policy = policy_for_scarb(&metadata.app_version_info.version.to_string())?;
     let target_dir = target_dir_for_workspace(&metadata).join(profile);
     let selector = contract_name.strip_prefix("::").unwrap_or(contract_name);

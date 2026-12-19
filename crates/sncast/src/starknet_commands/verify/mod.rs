@@ -284,7 +284,7 @@ pub async fn verify_contract(
                 workspace_dir,
                 contract_identifier,
                 &contract_name,
-                &scarb_package,
+                scarb_package,
                 build_profile,
                 provider,
             )
