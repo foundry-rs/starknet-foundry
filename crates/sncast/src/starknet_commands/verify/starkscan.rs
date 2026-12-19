@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Result, anyhow, ensure};
 use camino::Utf8PathBuf;
 use scarb_api::{artifacts::deserialized::artifacts_for_package, target_dir_for_workspace};
 use sncast::Network;
@@ -20,12 +20,31 @@ pub use bridge::PreparedPackage;
 use bridge::{Selection, policy_for_scarb};
 
 fn executable(name: &str) -> Result<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-        .map(|dir| dir.join(name))
-        .find(|path| path.is_file())
-        .with_context(|| format!("Install {name} and make it available on PATH"))?
-        .canonicalize()
-        .with_context(|| format!("Resolve {name} executable"))
+    executable_in_paths(
+        name,
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
+    )
+}
+
+fn executable_in_paths(name: &str, paths: impl Iterator<Item = PathBuf>) -> Result<PathBuf> {
+    let current = std::env::current_dir()?;
+    for directory in paths {
+        let candidate = current.join(directory).join(name);
+        if !candidate.is_file() {
+            continue;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if candidate.metadata()?.permissions().mode() & 0o111 == 0 {
+                continue;
+            }
+        }
+        // Preserve the executable name: tool-manager multicall shims may use
+        // argv[0]. Resolving the final symlink changes the tool being invoked.
+        return Ok(candidate);
+    }
+    Err(anyhow!("Install {name} and make it available on PATH"))
 }
 
 pub async fn prepare(
@@ -107,4 +126,33 @@ pub async fn prepare(
         },
     )
     .await
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::executable_in_paths;
+    use std::fs;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    #[test]
+    fn tool_manager_symlink_keeps_its_invocation_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("tool-manager");
+        fs::write(&target, "#!/bin/sh\nexit 0\n").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o700)).unwrap();
+        symlink(&target, dir.path().join("scarb")).unwrap();
+        let selected =
+            executable_in_paths("scarb", std::iter::once(dir.path().to_owned())).unwrap();
+        assert_eq!(selected, dir.path().join("scarb"));
+        assert_ne!(selected, selected.canonicalize().unwrap());
+    }
+
+    #[test]
+    fn path_search_skips_non_executable_files() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(executable_in_paths("scarb", std::iter::once(dir.path().to_owned())).is_err());
+        fs::write(dir.path().join("scarb"), "not executable").unwrap();
+        fs::set_permissions(dir.path().join("scarb"), fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(executable_in_paths("scarb", std::iter::once(dir.path().to_owned())).is_err());
+    }
 }

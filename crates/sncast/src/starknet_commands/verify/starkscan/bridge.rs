@@ -581,6 +581,12 @@ sierra = true
             "#[starknet::contract]\nmod Distributor { #[storage] struct Storage {} }\n",
         )
         .unwrap();
+        std::fs::write(source.path().join(".env"), "TEST_ONLY=do-not-upload").unwrap();
+        std::fs::write(
+            source.path().join("keystore.json"),
+            "test-only-do-not-upload",
+        )
+        .unwrap();
         let prepared = PreparedPackage::prepare(cli, selection(source.path()))
             .await
             .unwrap();
