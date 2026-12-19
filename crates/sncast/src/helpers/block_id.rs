@@ -89,47 +89,24 @@ mod tests {
     use super::BlockId;
     use starknet_rust::core::types::{BlockId as StarknetBlockId, BlockTag};
     use starknet_types_core::felt::Felt;
+    use test_case::test_case;
 
-    fn parse(value: &str) -> StarknetBlockId {
-        value.parse::<BlockId>().unwrap().into()
+    #[test_case("pre_confirmed", StarknetBlockId::Tag(BlockTag::PreConfirmed); "pre_confirmed tag")]
+    #[test_case("latest", StarknetBlockId::Tag(BlockTag::Latest); "latest tag")]
+    #[test_case("l1_accepted", StarknetBlockId::Tag(BlockTag::L1Accepted); "l1_accepted tag")]
+    #[test_case("0x0", StarknetBlockId::Hash(Felt::ZERO); "block hash")]
+    #[test_case("0", StarknetBlockId::Number(0); "block number")]
+    fn test_valid_block_id(value: &str, expected: StarknetBlockId) {
+        let block_id: StarknetBlockId = value.parse::<BlockId>().unwrap().into();
+        assert_eq!(block_id, expected);
     }
 
-    #[test]
-    fn test_block_tags() {
-        assert_eq!(
-            parse("pre_confirmed"),
-            StarknetBlockId::Tag(BlockTag::PreConfirmed)
-        );
-        assert_eq!(parse("latest"), StarknetBlockId::Tag(BlockTag::Latest));
-        assert_eq!(
-            parse("l1_accepted"),
-            StarknetBlockId::Tag(BlockTag::L1Accepted)
-        );
-    }
-
-    #[test]
-    fn test_block_hash() {
-        assert_eq!(parse("0x0"), StarknetBlockId::Hash(Felt::ZERO));
-    }
-
-    #[test]
-    fn test_block_number() {
-        assert_eq!(parse("0"), StarknetBlockId::Number(0));
-    }
-
-    #[test]
-    fn test_invalid_block_id() {
-        let err = "mariusz".parse::<BlockId>().unwrap_err();
-        assert!(err.to_string().contains(
-            "Incorrect value passed for block_id = mariusz. Possible values are `pre_confirmed`, `latest`, `l1_accepted`, block hash (hex) and block number (u64)"
-        ));
-    }
-
-    #[test]
-    fn test_invalid_block_hash() {
-        let err = "0xmariusz".parse::<BlockId>().unwrap_err();
-        assert!(err.to_string().contains(
-            "Incorrect value passed for block_id = 0xmariusz. Possible values are `pre_confirmed`, `latest`, `l1_accepted`, block hash (hex) and block number (u64)"
-        ));
+    #[test_case("mariusz"; "invalid value")]
+    #[test_case("0xmariusz"; "invalid block hash")]
+    fn test_invalid_block_id(value: &str) {
+        let err = value.parse::<BlockId>().unwrap_err();
+        assert!(err.to_string().contains(&format!(
+            "Incorrect value passed for block_id = {value}. Possible values are `pre_confirmed`, `latest`, `l1_accepted`, block hash (hex) and block number (u64)"
+        )));
     }
 }
