@@ -11,6 +11,8 @@ use starknet_rust::providers::jsonrpc::HttpTransport;
 use starknet_types_core::felt::Felt;
 use url::Url;
 
+use super::serde::serialize_u256;
+
 /// A Devnet-RPC client.
 #[derive(Debug, Clone)]
 pub struct DevnetProvider {
@@ -29,6 +31,9 @@ pub enum DevnetProviderMethod {
 
     #[serde(rename = "devnet_getPredeployedAccounts")]
     GetPredeployedAccounts,
+
+    #[serde(rename = "devnet_mint")]
+    Mint,
 }
 
 impl DevnetProvider {
@@ -92,6 +97,23 @@ impl DevnetProvider {
         .await
     }
 
+    pub async fn mint(
+        &self,
+        address: Felt,
+        amount: U256,
+        unit: Option<PriceUnit>,
+    ) -> Result<MintResponse, Error> {
+        self.send_request(
+            DevnetProviderMethod::Mint,
+            MintParams {
+                address,
+                amount,
+                unit,
+            },
+        )
+        .await
+    }
+
     /// Fetches the current Devnet configuration.
     pub async fn get_config(&self) -> Result<Config, Error> {
         self.send_request(DevnetProviderMethod::GetConfig, json!({}))
@@ -141,6 +163,22 @@ struct AccountBalanceParams {
 pub struct AccountBalanceResponse {
     pub amount: U256,
     pub unit: PriceUnit,
+}
+
+#[derive(Serialize)]
+struct MintParams {
+    address: Felt,
+    #[serde(serialize_with = "serialize_u256")]
+    amount: U256,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unit: Option<PriceUnit>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct MintResponse {
+    pub new_balance: U256,
+    pub unit: PriceUnit,
+    pub tx_hash: Felt,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

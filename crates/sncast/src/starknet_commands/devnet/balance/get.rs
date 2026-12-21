@@ -4,14 +4,15 @@ use anyhow::Result;
 use clap::Args;
 use foundry_ui::UI;
 use sncast::{
-    get_account, get_block_id,
+    get_block_id,
     helpers::{
         command::process_command_result, configuration::CastConfig,
-        devnet::provider::DevnetProvider, rpc::RpcArgs, token::Token,
+        devnet::provider::DevnetProvider, token::Token,
     },
     response::devnet::balance::get::GetResponse,
 };
-use starknet_rust::{accounts::Account, core::types::Felt};
+
+use super::get_account_address;
 
 #[derive(Args, Debug)]
 pub struct Get {
@@ -51,19 +52,4 @@ pub async fn get(
         ui,
         None,
     ))
-}
-
-async fn get_account_address(
-    provider: DevnetProvider,
-    config: &CastConfig,
-    ui: &UI,
-) -> Result<Felt> {
-    let rpc_args = RpcArgs {
-        url: Some(provider.url.clone()),
-        network: None,
-    };
-
-    get_account(config, &provider.into(), &rpc_args, ui)
-        .await
-        .map(|a| a.address())
 }
