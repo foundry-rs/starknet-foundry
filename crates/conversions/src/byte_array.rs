@@ -85,8 +85,8 @@ fn extend_pending_word_bytes(out: &mut Vec<u8>, word: &Felt, len: usize) {
     out.extend_from_slice(&buf[(32 - len)..32]);
 }
 
-impl fmt::Display for ByteArray {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl ByteArray {
+    fn to_bytes(&self) -> Vec<u8> {
         let mut bytes = Vec::new();
 
         for word in &self.words {
@@ -95,8 +95,14 @@ impl fmt::Display for ByteArray {
 
         extend_pending_word_bytes(&mut bytes, &self.pending_word, self.pending_word_len);
 
-        for b in bytes {
+        bytes
+    }
+
+    fn write_bytes(&self, f: &mut impl fmt::Write, escape_quotes: bool) -> fmt::Result {
+        for b in self.to_bytes() {
             match b {
+                b'"' if escape_quotes => write!(f, "\\\"")?,
+                b'\\' if escape_quotes => write!(f, "\\\\")?,
                 // Printable ASCII characters
                 0x20..=0x7E => write!(f, "{}", b as char)?,
                 // Common whitespace characters
@@ -109,6 +115,23 @@ impl fmt::Display for ByteArray {
         }
 
         Ok(())
+    }
+
+    /// Formats the value as a Cairo string literal, with surrounding quotes and
+    /// with backslashes and double quotes escaped.
+    #[must_use]
+    pub fn to_cairo_string_literal(&self) -> String {
+        let mut out = String::from("\"");
+        self.write_bytes(&mut out, true)
+            .expect("writing to a String cannot fail");
+        out.push('"');
+        out
+    }
+}
+
+impl fmt::Display for ByteArray {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.write_bytes(f, false)
     }
 }
 
@@ -239,5 +262,15 @@ mod tests {
         let multiple_newlines = "Line1\n\n\nLine2\n\nLine3";
         let array = ByteArray::from(multiple_newlines);
         assert_eq!(array.to_string(), multiple_newlines);
+    }
+
+    #[test_case("", r#""""#; "empty")]
+    #[test_case("abc", r#""abc""#; "plain")]
+    #[test_case(r#"say "hi""#, r#""say \"hi\"""#; "quotes")]
+    #[test_case(r#"a\"b"#, r#""a\\\"b""#; "backslash before quote")]
+    #[test_case(r"ends\", r#""ends\\""#; "trailing backslash")]
+    #[test_case("a\0b", r#""a\x00b""#; "null byte not double escaped")]
+    fn test_to_cairo_string_literal(input: &str, expected: &str) {
+        assert_eq!(ByteArray::from(input).to_cairo_string_literal(), expected);
     }
 }
