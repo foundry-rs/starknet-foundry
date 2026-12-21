@@ -17,8 +17,6 @@ use super::get_account_address;
 #[derive(Args, Debug)]
 pub struct Mint {
     /// Symbol of the token to mint.
-    /// Supported tokens are: strk, eth.
-    /// Defaults to strk.
     #[arg(value_enum, short = 't', long, default_value_t = Token::Strk)]
     pub token: Token,
 

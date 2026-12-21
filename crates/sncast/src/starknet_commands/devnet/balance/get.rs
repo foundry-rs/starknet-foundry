@@ -23,8 +23,6 @@ pub struct Get {
     block_id: String,
 
     /// Symbol of the token to check the balance for.
-    /// Supported tokens are: strk, eth.
-    /// Defaults to strk.
     #[arg(value_enum, short = 't', long, default_value_t = Token::Strk)]
     pub token: Token,
 }
