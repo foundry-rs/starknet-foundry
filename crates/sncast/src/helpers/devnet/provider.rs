@@ -11,7 +11,7 @@ use starknet_rust::providers::jsonrpc::HttpTransport;
 use starknet_types_core::felt::Felt;
 use url::Url;
 
-use super::serde::serialize_u256;
+use super::serde::{deserialize_decimal_u256, serialize_u256};
 
 /// A Devnet-RPC client.
 #[derive(Debug, Clone)]
@@ -161,6 +161,7 @@ struct AccountBalanceParams {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct AccountBalanceResponse {
+    #[serde(deserialize_with = "deserialize_decimal_u256")]
     pub amount: U256,
     pub unit: PriceUnit,
 }
@@ -176,6 +177,7 @@ struct MintParams {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct MintResponse {
+    #[serde(deserialize_with = "deserialize_decimal_u256")]
     pub new_balance: U256,
     pub unit: PriceUnit,
     pub tx_hash: Felt,
