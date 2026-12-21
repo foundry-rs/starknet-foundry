@@ -7,7 +7,8 @@ pub const ACCOUNT_FILE_PATH: &str = "tests/data/accounts/accounts.json";
 pub const URL: &str = "http://127.0.0.1:5055/rpc";
 pub const NETWORK: &str = "testnet";
 pub const DEVNET_SEED: u32 = 1_053_545_548;
-pub const DEVNET_ACCOUNTS_NUMBER: u8 = 20;
+pub const DEVNET_ACCOUNTS_NUMBER: u8 = 100;
+pub const DEVNET_INITIAL_BALANCE: u128 = 9_999_999_999_999_999_999_999_999_999_999;
 
 // Block number used by devnet to fork the Sepolia testnet network in the tests
 pub const DEVNET_FORK_BLOCK_NUMBER: u32 = 7_776_133;
