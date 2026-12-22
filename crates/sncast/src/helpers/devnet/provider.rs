@@ -34,6 +34,18 @@ pub enum DevnetProviderMethod {
 
     #[serde(rename = "devnet_mint")]
     Mint,
+
+    #[serde(rename = "devnet_impersonateAccount")]
+    ImpersonateAccount,
+
+    #[serde(rename = "devnet_stopImpersonateAccount")]
+    StopImpersonateAccount,
+
+    #[serde(rename = "devnet_autoImpersonate")]
+    AutoImpersonate,
+
+    #[serde(rename = "devnet_stopAutoImpersonate")]
+    StopAutoImpersonate,
 }
 
 impl DevnetProvider {
@@ -126,6 +138,40 @@ impl DevnetProvider {
             .await
     }
 
+    /// Enables impersonation for an account on the fork origin.
+    pub async fn impersonate_account(&self, account_address: Felt) -> Result<(), Error> {
+        self.send_request::<_, EmptyResponse>(
+            DevnetProviderMethod::ImpersonateAccount,
+            json!({ "account_address": account_address }),
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Stops impersonating the specified account.
+    pub async fn stop_impersonate_account(&self, account_address: Felt) -> Result<(), Error> {
+        self.send_request::<_, EmptyResponse>(
+            DevnetProviderMethod::StopImpersonateAccount,
+            json!({ "account_address": account_address }),
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Enables automatic impersonation for accounts absent from Devnet's local state.
+    pub async fn auto_impersonate(&self) -> Result<(), Error> {
+        self.send_request::<_, EmptyResponse>(DevnetProviderMethod::AutoImpersonate, json!({}))
+            .await?;
+        Ok(())
+    }
+
+    /// Disables automatic account impersonation.
+    pub async fn stop_auto_impersonate(&self) -> Result<(), Error> {
+        self.send_request::<_, EmptyResponse>(DevnetProviderMethod::StopAutoImpersonate, json!({}))
+            .await?;
+        Ok(())
+    }
+
     /// Ensures the Devnet instance is alive.
     pub async fn ensure_alive(&self) -> Result<(), Error> {
         let is_alive = self
@@ -149,6 +195,9 @@ impl DevnetProvider {
         Ok(())
     }
 }
+
+#[derive(Deserialize)]
+struct EmptyResponse {}
 
 #[derive(Serialize)]
 struct AccountBalanceParams {
