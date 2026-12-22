@@ -3,7 +3,13 @@ use std::process::ExitCode;
 use anyhow::Result;
 use clap::Args;
 use foundry_ui::UI;
-use sncast::helpers::{configuration::CastConfig, devnet::provider::DevnetProvider};
+use sncast::{
+    helpers::{
+        command::process_command_result, configuration::CastConfig,
+        devnet::provider::DevnetProvider,
+    },
+    response::devnet::impersonate::ImpersonateResponse,
+};
 use starknet_rust_crypto::Felt;
 
 use crate::starknet_commands::utils::felt_or_id::FeltOrId;
@@ -17,26 +23,18 @@ pub struct Impersonate {
     account_address: String,
 }
 
-#[derive(Debug)]
-enum AccountSelector {
-    Auto,
-    Address(Felt),
-}
-
 fn parse_account_address(
     account_address: &str,
     config: &CastConfig,
-) -> Result<(bool, AccountSelector)> {
+) -> Result<(bool, Option<Felt>)> {
     let (enable, address) = match account_address.strip_prefix('-') {
         Some(address) => (false, address),
         None => (true, account_address),
     };
 
     let address = match address {
-        "auto" => AccountSelector::Auto,
-        _ => FeltOrId::new(address.to_string())
-            .resolve_alias_or_felt(config)
-            .map(AccountSelector::Address)?,
+        "auto" => None,
+        _ => Some(FeltOrId::new(address.to_string()).resolve_alias_or_felt(config)?),
     };
 
     Ok((enable, address))
@@ -48,8 +46,23 @@ pub async fn impersonate(
     config: CastConfig,
     ui: &UI,
 ) -> Result<ExitCode> {
-    let (enable, address) = parse_account_address(&args.account_address, &config)?;
-    dbg!(enable, address);
+    let (enabled, account_address) = parse_account_address(&args.account_address, &config)?;
 
-    Ok(ExitCode::SUCCESS)
+    let result = match (enabled, account_address) {
+        (true, None) => provider.auto_impersonate().await,
+        (false, None) => provider.stop_auto_impersonate().await,
+        (true, Some(address)) => provider.impersonate_account(address).await,
+        (false, Some(address)) => provider.stop_impersonate_account(address).await,
+    }
+    .map(|()| ImpersonateResponse {
+        enabled,
+        account_address,
+    });
+
+    Ok(process_command_result(
+        "devnet impersonate",
+        result,
+        ui,
+        None,
+    ))
 }
