@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--skip-if-declared` flag for `sncast declare`. If the class is already declared, the command exits successfully and prints the existing class hash.
 - `devnet balance get` command to get account's balance in a devnet.
 - `devnet balance mint` command to mint tokens for an account in a devnet.
+- `devnet impersonate` command to manage impersonation on a forked devnet.
 
 #### Changed
 
