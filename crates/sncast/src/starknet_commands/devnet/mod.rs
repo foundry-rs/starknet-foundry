@@ -11,6 +11,7 @@ use sncast::helpers::{
 use url::Url;
 
 mod balance;
+mod impersonate;
 
 #[derive(Args, Debug)]
 pub struct Devnet {
@@ -25,6 +26,8 @@ pub struct Devnet {
 enum DevnetCommands {
     /// Get or mint tokens.
     Balance(balance::Balance),
+    /// Impersonate an account
+    Impersonate(impersonate::Impersonate),
 }
 
 pub async fn devnet(args: Devnet, config: CastConfig, ui: &UI) -> Result<ExitCode> {
@@ -39,5 +42,8 @@ pub async fn devnet(args: Devnet, config: CastConfig, ui: &UI) -> Result<ExitCod
 
     match args.command {
         DevnetCommands::Balance(args) => balance::balance(args, provider, config, ui).await,
+        DevnetCommands::Impersonate(args) => {
+            impersonate::impersonate(args, provider, config, ui).await
+        }
     }
 }
