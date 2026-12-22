@@ -14,7 +14,7 @@ mod balance;
 
 #[derive(Args, Debug)]
 pub struct Devnet {
-    /// Devnet's instace URL. Omit to auto-detect;
+    /// Devnet's instance URL. Omit to auto-detect;
     #[arg(short, long)]
     url: Option<Url>,
     #[command(subcommand)]
