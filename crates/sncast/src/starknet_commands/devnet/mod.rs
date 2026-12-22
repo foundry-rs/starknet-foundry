@@ -23,6 +23,7 @@ pub struct Devnet {
 
 #[derive(Debug, Subcommand)]
 enum DevnetCommands {
+    /// Get or mint tokens.
     Balance(balance::Balance),
 }
 
