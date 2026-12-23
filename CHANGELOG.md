@@ -9,9 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Forge
 
+#### Added
+
+- JSON support for all `snforge` commands
+
 #### Changed
 
 - Fork cache file names no longer include the query and fragment of the fork URL, so secrets passed as query parameters (e.g. API keys) are not leaked into file names and the same node always maps to the same cache file.
+- *BREAKING*: `#[fuzzer]` attribute now emits an error when used on a function without parameters.
 
 ### Cast
 
@@ -21,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `sncast account delete --chain-id` for selecting the account's chain, including custom chains.
 - `sncast account migrate` command to update the schema of the accounts file to latest version.
 - `sncast account import-starkli` command to convert a starkli account file and its encrypted keystore into a native sncast account, keeping the existing keystore as the account's signer. Only deployed accounts can be imported.
+- `--skip-if-declared` flag for `sncast declare`. If the class is already declared, the command exits successfully and prints the existing class hash.
 
 #### Changed
 
@@ -37,6 +43,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - *BREAKING*: Global `--keystore` (`-k`) flag and `keystore` field in `snfoundry.toml`. Starkli-style account files are no longer supported; use `sncast account import --keystore` to add an existing keystore to the accounts file instead.
 - *BREAKING*: `KEYSTORE_PASSWORD` and `CREATE_KEYSTORE_PASSWORD` environment variables. Use `SNCAST_KEYSTORE_PASSWORD` or `--keystore-password-env` instead.
+
+#### Fixed
+
+- `u96` values above `2^96 - 1` are now rejected before being serialized into calldata.
+- Double quotes and backslashes inside `ByteArray` values are now escaped when calldata or outputs are shown in Cairo-like form.
 
 ## [0.65.0] - 2026-11-27
 
