@@ -203,6 +203,8 @@ mod tests {
     // environment (other tests run concurrently).
     const PASSWORD_ENV: &str = "PATH";
     const ACCOUNTS_FILE_CONTENTS: &[u8] = b"{}\n";
+    /// wiremock uses the matching mock with the lowest priority value; the default is 5.
+    const OVERRIDE_PRIORITY: u8 = 1;
 
     fn sierra_class() -> Value {
         json!({"result": {
@@ -247,20 +249,40 @@ mod tests {
             .scalar()
     }
 
-    async fn mock(server: &MockServer, request: Value, response: Value) {
+    async fn mock(server: &MockServer, request: Value, response: Value, priority: Option<u8>) {
         let mut body = json!({"jsonrpc": "2.0", "id": 1});
         body.as_object_mut()
             .unwrap()
             .extend(response.as_object().unwrap().clone());
-        Mock::given(method("POST"))
+        let mut mock = Mock::given(method("POST"))
             .and(body_partial_json(request))
-            .respond_with(ResponseTemplate::new(200).set_body_json(body))
-            .mount(server)
-            .await;
+            .respond_with(ResponseTemplate::new(200).set_body_json(body));
+        if let Some(priority) = priority {
+            mock = mock.with_priority(priority);
+        }
+        mock.mount(server).await;
     }
 
     async fn mock_rpc(server: &MockServer, rpc_method: &str, response: Value) {
-        mock(server, json!({"method": rpc_method}), response).await;
+        mock(server, json!({"method": rpc_method}), response, None).await;
+    }
+
+    /// Replaces the response of `rpc_method` mounted by [`mock_deployed_account`].
+    async fn override_rpc(server: &MockServer, rpc_method: &str, response: Value) {
+        let request = json!({"method": rpc_method});
+        mock(server, request, response, Some(OVERRIDE_PRIORITY)).await;
+    }
+
+    /// Mocks a deployed Sierra account with class hash `0x456` on chain `0x1`.
+    async fn mock_deployed_account(server: &MockServer) {
+        mock_rpc(server, "starknet_chainId", json!({"result": "0x1"})).await;
+        mock_rpc(
+            server,
+            "starknet_getClassHashAt",
+            json!({"result": "0x456"}),
+        )
+        .await;
+        mock_rpc(server, "starknet_getClass", sierra_class()).await;
     }
 
     async fn mock_guardian(server: &MockServer, entry_point: &str, response: Value) {
@@ -269,36 +291,29 @@ mod tests {
             "method": "starknet_call",
             "params": {"request": {"entry_point_selector": format!("{selector:#x}")}}
         });
-        mock(server, request, response).await;
+        mock(server, request, response, None).await;
     }
 
     struct ImportRun {
         result: Result<AccountImportResponse>,
         repository: AccountRepository,
         accounts_file: Utf8PathBuf,
+        initial_accounts: Vec<u8>,
         _directory: TempDir,
     }
 
     /// Writes `account` as a starkli account file next to a keystore for [`public_key`] and
-    /// imports it into a fresh accounts file.
+    /// imports it into an empty accounts file.
     async fn run_import(server: &MockServer, account: &Value) -> ImportRun {
-        run_import_with_accounts(server, account, ACCOUNTS_FILE_CONTENTS).await
+        run_import_with(server, account, ACCOUNTS_FILE_CONTENTS, PASSWORD_ENV).await
     }
 
-    /// Like [`run_import`], but starts from an accounts file with `accounts_file_contents`.
-    async fn run_import_with_accounts(
-        server: &MockServer,
-        account: &Value,
-        accounts_file_contents: &[u8],
-    ) -> ImportRun {
-        run_import_with(server, account, accounts_file_contents, PASSWORD_ENV).await
-    }
-
-    /// Like [`run_import_with_accounts`], but reads the password from `password_env`.
+    /// Like [`run_import`], but starts from `initial_accounts` and reads the password from
+    /// `password_env`.
     async fn run_import_with(
         server: &MockServer,
         account: &Value,
-        accounts_file_contents: &[u8],
+        initial_accounts: &[u8],
         password_env: &str,
     ) -> ImportRun {
         let directory = tempfile::tempdir().unwrap();
@@ -309,7 +324,7 @@ mod tests {
         let starkli_file = root.join("starkli.json");
         std::fs::write(&starkli_file, serde_json::to_vec(account).unwrap()).unwrap();
         let accounts_file = root.join("accounts.json");
-        std::fs::write(&accounts_file, accounts_file_contents).unwrap();
+        std::fs::write(&accounts_file, initial_accounts).unwrap();
         let repository = AccountRepository::try_new(&accounts_file).unwrap();
 
         let import = ImportStarkli {
@@ -335,6 +350,7 @@ mod tests {
             result,
             repository,
             accounts_file,
+            initial_accounts: initial_accounts.to_vec(),
             _directory: directory,
         }
     }
@@ -348,34 +364,31 @@ mod tests {
             .unwrap()
     }
 
-    fn assert_failed_without_saving(run: ImportRun, expected_error: &str) {
-        assert_failed_with_accounts(run, expected_error, ACCOUNTS_FILE_CONTENTS);
-    }
-
-    fn assert_failed_with_accounts(
-        run: ImportRun,
-        expected_error: &str,
-        accounts_file_contents: &[u8],
-    ) {
+    /// Asserts that the import failed with `expected_error` and left the accounts file unchanged.
+    fn assert_failed(run: ImportRun, expected_error: &str) {
         let Err(error) = run.result else {
             panic!("import unexpectedly succeeded");
         };
         assert!(format!("{error:#}").contains(expected_error), "{error:#}");
         assert_eq!(
             std::fs::read(&run.accounts_file).unwrap(),
-            accounts_file_contents
+            run.initial_accounts
         );
     }
 
-    fn open_zeppelin_account(address: Option<Value>, class_hash: Value) -> Value {
-        let mut account = json!({
+    /// A deployed `OpenZeppelin` account at `0x123` with class hash `0x456`.
+    fn open_zeppelin_account() -> Value {
+        json!({
             "variant": {"type": "open_zeppelin", "public_key": format!("{:#x}", public_key())},
-            "deployment": {"status": "deployed"}
-        });
-        if let Some(address) = address {
-            account["deployment"]["address"] = address;
-        }
-        account["deployment"]["class_hash"] = class_hash;
+            "deployment": {"status": "deployed", "address": "0x123", "class_hash": "0x456"}
+        })
+    }
+
+    /// Like [`open_zeppelin_account`], with the field at `pointer` set to `value`.
+    /// `null` is read as a missing field.
+    fn open_zeppelin_account_with(pointer: &str, value: Value) -> Value {
+        let mut account = open_zeppelin_account();
+        *account.pointer_mut(pointer).unwrap() = value;
         account
     }
 
@@ -389,16 +402,10 @@ mod tests {
         legacy: bool,
     ) {
         let server = MockServer::start().await;
-        mock_rpc(
-            &server,
-            "starknet_getClassHashAt",
-            json!({"result": "0x456"}),
-        )
-        .await;
-        mock_rpc(&server, "starknet_getClass", class_response).await;
-        mock_rpc(&server, "starknet_chainId", json!({"result": "0x1"})).await;
+        mock_deployed_account(&server).await;
+        override_rpc(&server, "starknet_getClass", class_response).await;
 
-        let mut account = open_zeppelin_account(Some(json!("0x123")), class_hash);
+        let mut account = open_zeppelin_account_with("/deployment/class_hash", class_hash);
         // The network decides the deployment status and whether the class is legacy, not the file.
         account["deployment"]["status"] = json!("undeployed");
         account["variant"]["legacy"] = json!(!legacy);
@@ -422,62 +429,31 @@ mod tests {
     }
 
     #[test_case(
-        Some(json!("0x123")), json!("0x456"), contract_not_found(), sierra_class(), json!({"result": "0x1"}),
+        "starknet_getClassHashAt", contract_not_found(),
         "Account 0x123 is not deployed. Deploy it with starkli first, or create a new account with `sncast account create`";
         "undeployed"
     )]
     #[test_case(
-        None, json!("0x456"), json!({"result": "0x456"}), sierra_class(), json!({"result": "0x1"}),
-        "Missing deployment.address: only deployed accounts can be imported. To import an account manually, use `sncast account import --address <ADDRESS>`";
-        "missing_address"
-    )]
-    #[test_case(
-        Some(json!(7)), json!("0x456"), json!({"result": "0x456"}), sierra_class(), json!({"result": "0x1"}),
-        "Invalid felt at `/deployment/address`";
-        "malformed_address"
-    )]
-    #[test_case(
-        Some(json!("0x123")), json!("0xzz"), json!({"result": "0x456"}), sierra_class(), json!({"result": "0x1"}),
-        "Invalid felt at `/deployment/class_hash`";
-        "malformed_class_hash"
-    )]
-    #[test_case(
-        Some(json!("0x123")), json!("0x789"), json!({"result": "0x456"}), sierra_class(), json!({"result": "0x1"}),
-        "Incorrect class hash 0x789 for account address 0x123 was provided. The class hash of the deployed account is 0x456";
+        "starknet_getClassHashAt", json!({"result": "0x789"}),
+        "Incorrect class hash 0x456 for account address 0x123 was provided. The class hash of the deployed account is 0x789";
         "mismatched_class_hash"
     )]
-    #[test_case(
-        Some(json!("0x123")), json!("0x456"), rpc_error(), sierra_class(), json!({"result": "0x1"}),
-        "Unknown RPC error";
-        "class_hash_rpc_error"
-    )]
-    #[test_case(
-        Some(json!("0x123")), json!("0x456"), json!({"result": "0x456"}), rpc_error(), json!({"result": "0x1"}),
-        "Unknown RPC error";
-        "class_rpc_error"
-    )]
-    #[test_case(
-        Some(json!("0x123")), json!("0x456"), json!({"result": "0x456"}), sierra_class(), rpc_error(),
-        "Failed to fetch chain_id";
-        "chain_id_rpc_error"
-    )]
+    #[test_case("starknet_getClassHashAt", rpc_error(), "Unknown RPC error"; "class_hash_rpc_error")]
+    #[test_case("starknet_getClass", rpc_error(), "Unknown RPC error"; "class_rpc_error")]
+    #[test_case("starknet_chainId", rpc_error(), "Failed to fetch chain_id"; "chain_id_rpc_error")]
     #[tokio::test]
-    async fn import_starkli_rejects_invalid_account_before_saving(
-        address: Option<Value>,
-        class_hash: Value,
-        class_hash_response: Value,
-        class_response: Value,
-        chain_id_response: Value,
+    async fn import_starkli_rejects_network_state_before_saving(
+        rpc_method: &str,
+        response: Value,
         expected_error: &str,
     ) {
         let server = MockServer::start().await;
-        mock_rpc(&server, "starknet_getClassHashAt", class_hash_response).await;
-        mock_rpc(&server, "starknet_getClass", class_response).await;
-        mock_rpc(&server, "starknet_chainId", chain_id_response).await;
+        mock_deployed_account(&server).await;
+        override_rpc(&server, rpc_method, response).await;
 
-        let run = run_import(&server, &open_zeppelin_account(address, class_hash)).await;
+        let run = run_import(&server, &open_zeppelin_account()).await;
 
-        assert_failed_without_saving(run, expected_error);
+        assert_failed(run, expected_error);
     }
 
     #[test_case(Some(json!({"result": ["0x0"]})), None, None; "no_guardian")]
@@ -513,14 +489,7 @@ mod tests {
         expected_error: Option<&str>,
     ) {
         let server = MockServer::start().await;
-        mock_rpc(
-            &server,
-            "starknet_getClassHashAt",
-            json!({"result": "0x456"}),
-        )
-        .await;
-        mock_rpc(&server, "starknet_getClass", sierra_class()).await;
-        mock_rpc(&server, "starknet_chainId", json!({"result": "0x1"})).await;
+        mock_deployed_account(&server).await;
         if let Some(response) = get_guardian {
             mock_guardian(&server, "get_guardian", response).await;
         }
@@ -540,7 +509,7 @@ mod tests {
         let run = run_import(&server, &account).await;
 
         if let Some(expected_error) = expected_error {
-            assert_failed_without_saving(run, expected_error);
+            assert_failed(run, expected_error);
         } else {
             run.result.as_ref().unwrap();
             let record = imported_record(&run);
@@ -567,35 +536,31 @@ mod tests {
             }
         }"#;
 
-        let run = run_import_with_accounts(
+        let run = run_import_with(
             &server,
-            &open_zeppelin_account(Some(json!("0x123")), json!("0x456")),
+            &open_zeppelin_account(),
             accounts_file_contents,
+            PASSWORD_ENV,
         )
         .await;
 
-        assert_failed_with_accounts(
-            run,
-            "account `imported` already exists for chain ID",
-            accounts_file_contents,
-        );
+        assert_failed(run, "account `imported` already exists for chain ID");
         let requests = server.received_requests().await.unwrap();
         assert_eq!(requests.len(), 1, "{requests:?}");
     }
 
+    #[test_case("/variant/type", Value::Null, "Missing `variant.type` in account JSON file"; "missing_variant_type")]
     #[test_case(
-        json!({"variant": {"public_key": "0x1"}, "deployment": {"address": "0x123"}}),
-        "Missing `variant.type` in account JSON file";
-        "missing_variant_type"
-    )]
-    #[test_case(
-        open_zeppelin_account(None, json!("0x456")),
-        "Missing deployment.address";
+        "/deployment/address", Value::Null,
+        "Missing deployment.address: only deployed accounts can be imported. To import an account manually, use `sncast account import --address <ADDRESS>`";
         "missing_address"
     )]
+    #[test_case("/deployment/address", json!(7), "Invalid felt at `/deployment/address`"; "malformed_address")]
+    #[test_case("/deployment/class_hash", json!("0xzz"), "Invalid felt at `/deployment/class_hash`"; "malformed_class_hash")]
     #[tokio::test]
     async fn import_starkli_rejects_invalid_account_file_before_password(
-        account: Value,
+        pointer: &str,
+        value: Value,
         expected_error: &str,
     ) {
         let server = MockServer::start().await;
@@ -603,13 +568,13 @@ mod tests {
         // The password variable is unset, so reading the password would fail with another error.
         let run = run_import_with(
             &server,
-            &account,
+            &open_zeppelin_account_with(pointer, value),
             ACCOUNTS_FILE_CONTENTS,
             "SNCAST_IMPORT_STARKLI_UNSET_PASSWORD",
         )
         .await;
 
-        assert_failed_without_saving(run, expected_error);
+        assert_failed(run, expected_error);
         let requests = server.received_requests().await.unwrap();
         assert!(requests.is_empty(), "{requests:?}");
     }
