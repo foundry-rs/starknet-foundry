@@ -69,6 +69,13 @@ pub async fn import_starkli(
         import.keystore_password_env.clone(),
     );
 
+    // Parse the account file before prompting for the password and decrypting the keystore.
+    let mut account = native_account_from_starkli(
+        &import.account_file,
+        &import.keystore,
+        import.keystore_password_env.clone(),
+    )?;
+
     let chain_id = get_chain_id(provider).await?;
 
     // Check the name before prompting for the password and decrypting the keystore.
@@ -77,13 +84,7 @@ pub async fn import_starkli(
     }
 
     let password = keystore_password(&credential_spec)?;
-
-    let mut account = native_account_from_starkli(
-        &import.account_file,
-        &import.keystore,
-        &password,
-        import.keystore_password_env.clone(),
-    )?;
+    starkli::verify_keystore(&import.keystore, &password, account.public_key)?;
 
     let address = account.address;
     let class_hash = match provider
@@ -176,17 +177,14 @@ fn canonical_utf8_path(path: &Utf8Path) -> Result<Utf8PathBuf> {
 fn native_account_from_starkli(
     account_file: &Utf8Path,
     keystore: &Utf8Path,
-    password: &str,
     password_env: Option<String>,
 ) -> Result<AccountRecord> {
     let persisted_keystore =
         canonical_utf8_path(keystore).context("Failed to resolve the imported keystore path")?;
-    let account = starkli::load_account(
+    starkli::load_account(
         account_file,
         SignerSpec::Keystore(KeystoreSpec::new(persisted_keystore, password_env)),
-    )?;
-    starkli::verify_keystore(keystore, password, account.public_key)?;
-    Ok(account)
+    )
 }
 
 #[cfg(test)]
@@ -293,6 +291,16 @@ mod tests {
         account: &Value,
         accounts_file_contents: &[u8],
     ) -> ImportRun {
+        run_import_with(server, account, accounts_file_contents, PASSWORD_ENV).await
+    }
+
+    /// Like [`run_import_with_accounts`], but reads the password from `password_env`.
+    async fn run_import_with(
+        server: &MockServer,
+        account: &Value,
+        accounts_file_contents: &[u8],
+        password_env: &str,
+    ) -> ImportRun {
         let directory = tempfile::tempdir().unwrap();
         let root = Utf8PathBuf::from_path_buf(directory.path().to_owned()).unwrap();
         let keystore = root.join("key.json");
@@ -308,7 +316,7 @@ mod tests {
             name: Some("imported".to_owned()),
             account_file: starkli_file,
             keystore,
-            keystore_password_env: Some(PASSWORD_ENV.to_owned()),
+            keystore_password_env: Some(password_env.to_owned()),
             add_profile: None,
             rpc: RpcArgs::default(),
             silent: true,
@@ -573,5 +581,36 @@ mod tests {
         );
         let requests = server.received_requests().await.unwrap();
         assert_eq!(requests.len(), 1, "{requests:?}");
+    }
+
+    #[test_case(
+        json!({"variant": {"public_key": "0x1"}, "deployment": {"address": "0x123"}}),
+        "Missing `variant.type` in account JSON file";
+        "missing_variant_type"
+    )]
+    #[test_case(
+        open_zeppelin_account(None, json!("0x456")),
+        "Missing deployment.address";
+        "missing_address"
+    )]
+    #[tokio::test]
+    async fn import_starkli_rejects_invalid_account_file_before_password(
+        account: Value,
+        expected_error: &str,
+    ) {
+        let server = MockServer::start().await;
+
+        // The password variable is unset, so reading the password would fail with another error.
+        let run = run_import_with(
+            &server,
+            &account,
+            ACCOUNTS_FILE_CONTENTS,
+            "SNCAST_IMPORT_STARKLI_UNSET_PASSWORD",
+        )
+        .await;
+
+        assert_failed_without_saving(run, expected_error);
+        let requests = server.received_requests().await.unwrap();
+        assert!(requests.is_empty(), "{requests:?}");
     }
 }
