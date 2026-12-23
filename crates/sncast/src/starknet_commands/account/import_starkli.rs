@@ -179,11 +179,13 @@ fn native_account_from_starkli(
     password: &str,
     password_env: Option<String>,
 ) -> Result<AccountRecord> {
-    let mut account = starkli::load_account_with_password(account_file, keystore, password)?;
-    starkli::verify_private_key(&account)?;
     let persisted_keystore =
         canonical_utf8_path(keystore).context("Failed to resolve the imported keystore path")?;
-    account.signer = SignerSpec::Keystore(KeystoreSpec::new(persisted_keystore, password_env));
+    let account = starkli::load_account(
+        account_file,
+        SignerSpec::Keystore(KeystoreSpec::new(persisted_keystore, password_env)),
+    )?;
+    starkli::verify_keystore(keystore, password, account.public_key)?;
     Ok(account)
 }
 

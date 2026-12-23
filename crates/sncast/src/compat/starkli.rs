@@ -5,21 +5,20 @@ use starknet_rust::signers::SigningKey;
 use starknet_types_core::felt::Felt;
 
 use crate::accounts::{AccountRecord, AccountType};
-use crate::signers::{KeystoreFile, PrivateKeySpec, SignerSpec};
+use crate::signers::{KeystoreFile, SignerSpec};
 
-/// Loads a starkli account file and its keystore as a native [`AccountRecord`].
+/// Loads a starkli account file as a native [`AccountRecord`] with the given `signer`.
+///
+/// The keystore is not accessed: use [`verify_keystore`] to check that it matches the account.
 ///
 /// Only deployed accounts are supported: the address is read from `deployment.address` and is
 /// never derived from the account metadata. The import command resolves the class hash and the
 /// deployment state from the network.
-pub fn load_account_with_password(
-    account_path: &Utf8Path,
-    keystore_path: &Utf8Path,
-    password: &str,
-) -> Result<AccountRecord> {
-    check_files_exist(keystore_path, account_path)?;
+pub fn load_account(account_path: &Utf8Path, signer: SignerSpec) -> Result<AccountRecord> {
+    if !account_path.exists() {
+        bail!("Account file = {account_path} does not exist");
+    }
 
-    let private_key = KeystoreFile::decrypt(keystore_path, password)?.secret_scalar();
     let account_info = read_json_file(account_path)?;
 
     let account_type = match string_value(&account_info, "/variant/type")
@@ -61,7 +60,7 @@ pub fn load_account_with_password(
         class_hash,
         legacy: None,
         account_type: Some(account_type),
-        signer: SignerSpec::PrivateKey(PrivateKeySpec::new(private_key)),
+        signer,
     })
 }
 
@@ -82,17 +81,20 @@ fn felt_value(value: &Value, pointer: &str) -> Result<Option<Felt>> {
         .with_context(|| format!("Invalid felt at `{pointer}` in account JSON file"))
 }
 
-pub fn verify_private_key(account: &AccountRecord) -> Result<()> {
-    let private_key = account
-        .signer
-        .private_key()
-        .context("Private key not found in starkli account")?;
+/// Decrypts the starkli keystore and checks that its private key matches `public_key`.
+///
+/// The decrypted key never leaves this function.
+pub fn verify_keystore(keystore_path: &Utf8Path, password: &str, public_key: Felt) -> Result<()> {
+    if !keystore_path.exists() {
+        bail!("Keystore file = {keystore_path} does not exist");
+    }
 
-    let public_key = SigningKey::from_secret_scalar(private_key)
+    let private_key = KeystoreFile::decrypt(keystore_path, password)?.secret_scalar();
+    let derived_public_key = SigningKey::from_secret_scalar(private_key)
         .verifying_key()
         .scalar();
     ensure!(
-        public_key == account.public_key,
+        derived_public_key == public_key,
         "Public key and private key from keystore do not match"
     );
 
@@ -133,19 +135,10 @@ fn read_json_file(path: &Utf8Path) -> Result<Value> {
         .with_context(|| format!("Failed to parse account file '{path}'"))
 }
 
-fn check_files_exist(keystore_path: &Utf8Path, account_path: &Utf8Path) -> Result<()> {
-    if !keystore_path.exists() {
-        bail!("Keystore file = {keystore_path} does not exist");
-    }
-    if !account_path.exists() {
-        bail!("Account file = {account_path} does not exist");
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::signers::KeystoreSpec;
     use camino::Utf8PathBuf;
     use serde_json::json;
     use test_case::test_case;
@@ -158,11 +151,19 @@ mod tests {
         serde_json::from_str(&std::fs::read_to_string(fixtures().join(name)).unwrap()).unwrap()
     }
 
+    fn signer() -> SignerSpec {
+        SignerSpec::Keystore(KeystoreSpec::new(fixtures().join("my_key.json"), None))
+    }
+
     fn load(account: &Value) -> Result<AccountRecord> {
         let directory = tempfile::tempdir().unwrap();
         let path = Utf8PathBuf::from_path_buf(directory.path().join("account.json")).unwrap();
         std::fs::write(&path, serde_json::to_vec(account).unwrap()).unwrap();
-        load_account_with_password(&path, &fixtures().join("my_key.json"), "123")
+        load_account(&path, signer())
+    }
+
+    fn verify(account: &AccountRecord) -> Result<()> {
+        verify_keystore(&fixtures().join("my_key.json"), "123", account.public_key)
     }
 
     #[test_case("owner"; "owner")]
@@ -183,7 +184,7 @@ mod tests {
             account.public_key,
             Felt::from_hex(owner.as_str().unwrap()).unwrap()
         );
-        verify_private_key(&account).unwrap();
+        verify(&account).unwrap();
     }
 
     #[test_case(json!({"owner": "0x1", "signer": "0x1"}), "duplicate field `owner`"; "identical_aliases")]
@@ -232,7 +233,7 @@ mod tests {
         let account = load(&account).unwrap();
 
         assert_eq!(account.public_key, Felt::from_hex(&owner).unwrap());
-        verify_private_key(&account).unwrap();
+        verify(&account).unwrap();
     }
 
     #[test_case(json!("off"), None; "off")]
@@ -249,7 +250,7 @@ mod tests {
         } else {
             let account = result.unwrap();
             assert_eq!(account.account_type, Some(AccountType::Braavos));
-            verify_private_key(&account).unwrap();
+            verify(&account).unwrap();
         }
     }
 
@@ -264,23 +265,34 @@ mod tests {
 
     #[test]
     fn starkli_conversion_rejects_wrong_password_and_mismatched_key() {
-        let error = load_account_with_password(
-            &fixtures().join("my_account.json"),
+        let account = load_account(&fixtures().join("my_account.json"), signer()).unwrap();
+
+        let error = verify_keystore(
             &fixtures().join("my_key.json"),
             "wrong password",
+            account.public_key,
         )
         .unwrap_err();
         assert!(error.to_string().contains("decrypt"));
 
-        let account = load_account_with_password(
-            &fixtures().join("my_account.json"),
-            &fixtures().join("predeployed_key.json"),
-            "123",
-        )
-        .unwrap();
         assert_eq!(
-            verify_private_key(&account).unwrap_err().to_string(),
+            verify_keystore(
+                &fixtures().join("predeployed_key.json"),
+                "123",
+                account.public_key,
+            )
+            .unwrap_err()
+            .to_string(),
             "Public key and private key from keystore do not match"
         );
+    }
+
+    #[test]
+    fn load_account_keeps_given_signer() {
+        let account = load_account(&fixtures().join("my_account.json"), signer()).unwrap();
+        let SignerSpec::Keystore(spec) = account.signer else {
+            panic!("the given keystore signer was not kept");
+        };
+        assert_eq!(spec.path(), fixtures().join("my_key.json"));
     }
 }
