@@ -13,20 +13,12 @@ use sncast::{
 };
 use std::process::ExitCode;
 
-use crate::{
-    process_command_result,
-    starknet_commands::{
-        self,
-        utils::{
-            class_hash::ClassHashArgs, contract_address::ContractAddressArgs, selector::Selector,
-            serialize::Serialize,
-        },
-    },
-};
+use crate::process_command_result;
 
 pub mod class_hash;
 pub mod contract_address;
 pub mod felt_or_id;
+pub mod generate_interface;
 pub mod selector;
 pub mod serialize;
 
@@ -39,16 +31,19 @@ pub struct Utils {
 
 #[derive(Debug, Subcommand)]
 pub enum Commands {
-    Serialize(Serialize),
+    Serialize(serialize::Serialize),
 
     /// Get contract class hash
-    ClassHash(ClassHashArgs),
+    ClassHash(class_hash::ClassHashArgs),
 
     /// Calculate the address of a not yet deployed contract
-    ContractAddress(ContractAddressArgs),
+    ContractAddress(contract_address::ContractAddressArgs),
 
     /// Calculate selector from name
-    Selector(Selector),
+    Selector(selector::Selector),
+
+    /// Generate Cairo interface from a deployed contract
+    GenerateInterface(generate_interface::GenerateInterface),
 }
 
 pub async fn utils(
@@ -59,7 +54,7 @@ pub async fn utils(
 ) -> anyhow::Result<ExitCode> {
     match utils.command {
         Commands::Serialize(serialize) => {
-            let result = starknet_commands::utils::serialize::serialize(serialize, config, ui)
+            let result = serialize::serialize(serialize, config, ui)
                 .await
                 .map_err(handle_starknet_command_error);
 
@@ -136,6 +131,10 @@ pub async fn utils(
         Commands::Selector(sel) => {
             let result = selector::get_selector(&sel).map_err(handle_starknet_command_error);
             Ok(process_command_result("utils selector", result, ui, None))
+        }
+
+        Commands::GenerateInterface(args) => {
+            generate_interface::generate_interface(args, config, ui).await
         }
     }
 }
