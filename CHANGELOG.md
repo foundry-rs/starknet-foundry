@@ -43,6 +43,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - *BREAKING*: Global `--keystore` (`-k`) flag and `keystore` field in `snfoundry.toml`. Starkli-style account files are no longer supported; use `sncast account import --keystore` to add an existing keystore to the accounts file instead.
 - *BREAKING*: `KEYSTORE_PASSWORD` and `CREATE_KEYSTORE_PASSWORD` environment variables. Use `SNCAST_KEYSTORE_PASSWORD` or `--keystore-password-env` instead.
 
+#### Fixed
+
+- `u96` values above `2^96 - 1` are now rejected before being serialized into calldata.
+
 ## [0.65.0] - 2026-11-27
 
 ### Forge
