@@ -190,6 +190,7 @@
     * [devnet](appendix/sncast/devnet/devnet.md)
         * [balance get](appendix/sncast/devnet/balance/get.md)
         * [balance mint](appendix/sncast/devnet/balance/mint.md)
+        * [impersonate](appendix/sncast/devnet/impersonate.md)
     * [utils](appendix/sncast/utils/utils.md)
         * [serialize](appendix/sncast/utils/serialize.md)
         * [class-hash](appendix/sncast/utils/class_hash.md)
