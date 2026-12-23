@@ -5,6 +5,10 @@ pub use super::cheatcodes::generate_arg::generate_arg;
 const MAX_FELT: felt252 = 0x800000000000011000000000000000000000000000000000000000000000000;
 
 pub trait Fuzzable<T, +Debug<T>> {
+    #[deprecated(
+        feature: "deprecated-fuzzable-blank",
+        note: "`snforge` no longer uses `Fuzzable::blank()`. It will be removed in a future release.",
+    )]
     fn blank() -> T;
     fn generate() -> T;
 }

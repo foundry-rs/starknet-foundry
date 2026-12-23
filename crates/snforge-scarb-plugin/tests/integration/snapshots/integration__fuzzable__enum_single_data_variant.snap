@@ -3,6 +3,7 @@ source: tests/integration/fuzzable.rs
 expression: format_output(&result)
 ---
 impl FuzzableWrappedImpl<> of snforge_std::fuzzable::Fuzzable<Wrapped<>> {
+    #[feature("deprecated-fuzzable-blank")]
     fn blank() -> Wrapped<> {
         Wrapped::Value(snforge_std::fuzzable::Fuzzable::<u64>::blank())
     }

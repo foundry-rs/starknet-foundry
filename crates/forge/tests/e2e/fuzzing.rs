@@ -1,7 +1,7 @@
 use super::common::runner::{setup_package, test_runner};
 use assert_fs::fixture::{FileTouch, FileWriteStr, PathChild};
 use indoc::indoc;
-use shared::test_utils::output_assert::{assert_stderr_contains, assert_stdout_contains};
+use shared::test_utils::output_assert::{AsOutput, assert_stderr_contains, assert_stdout_contains};
 
 #[test]
 fn fuzzing() {
@@ -346,6 +346,7 @@ fn fuzz_derive_fuzzable() {
         .assert()
         .code(1);
 
+    assert!(!output.as_stdout().contains("deprecated"));
     assert_stdout_contains(
         output,
         indoc! { r#"

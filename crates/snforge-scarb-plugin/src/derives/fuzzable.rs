@@ -50,6 +50,7 @@ fn generate_struct_impl(db: &SimpleParserDatabase, struct_item: &ItemStruct) -> 
 
     let impl_code = quote! {
         impl #impl_name_with_generics of snforge_std::fuzzable::Fuzzable<#name_with_type_args> {
+            #[feature("deprecated-fuzzable-blank")]
             fn blank() -> #name_with_type_args {
                 #struct_name { #blank_fields }
             }
@@ -103,6 +104,7 @@ fn generate_enum_impl(db: &SimpleParserDatabase, enum_item: &ItemEnum) -> ProcMa
 
     let impl_code = quote! {
         impl #impl_name_with_generics of snforge_std::fuzzable::Fuzzable<#name_with_type_args> {
+            #[feature("deprecated-fuzzable-blank")]
             fn blank() -> #name_with_type_args {
                 #blank_body
             }

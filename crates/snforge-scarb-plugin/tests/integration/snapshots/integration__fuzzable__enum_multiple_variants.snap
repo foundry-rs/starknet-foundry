@@ -3,6 +3,7 @@ source: tests/integration/fuzzable.rs
 expression: format_output(&result)
 ---
 impl FuzzableShapeImpl<> of snforge_std::fuzzable::Fuzzable<Shape<>> {
+    #[feature("deprecated-fuzzable-blank")]
     fn blank() -> Shape<> {
         Shape::Circle(snforge_std::fuzzable::Fuzzable::<bool>::blank())
     }

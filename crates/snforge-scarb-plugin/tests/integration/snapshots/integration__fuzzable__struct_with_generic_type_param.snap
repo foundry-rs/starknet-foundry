@@ -5,6 +5,7 @@ expression: format_output(&result)
 impl FuzzableContainerImpl<
     T, +snforge_std::fuzzable::Fuzzable<T>, +core::fmt::Debug<T>, +core::clone::Clone<T>,
 > of snforge_std::fuzzable::Fuzzable<Container<T, _>> {
+    #[feature("deprecated-fuzzable-blank")]
     fn blank() -> Container<T, _> {
         Container { value: snforge_std::fuzzable::Fuzzable::<T>::blank() }
     }

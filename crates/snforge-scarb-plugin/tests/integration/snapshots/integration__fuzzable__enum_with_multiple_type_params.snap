@@ -10,6 +10,7 @@ impl FuzzableEitherImpl<
     +snforge_std::fuzzable::Fuzzable<R>,
     +core::fmt::Debug<R>,
 > of snforge_std::fuzzable::Fuzzable<Either<L, R>> {
+    #[feature("deprecated-fuzzable-blank")]
     fn blank() -> Either<L, R> {
         Either::Left(snforge_std::fuzzable::Fuzzable::<L>::blank())
     }

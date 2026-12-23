@@ -3,6 +3,7 @@ source: tests/integration/fuzzable.rs
 expression: format_output(&result)
 ---
 impl FuzzableNestedImpl<> of snforge_std::fuzzable::Fuzzable<Nested<>> {
+    #[feature("deprecated-fuzzable-blank")]
     fn blank() -> Nested<> {
         Nested::Empty
     }
