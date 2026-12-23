@@ -1,7 +1,7 @@
 use anyhow::Result;
 use clap::Args;
 use foundry_ui::UI;
-use sncast::get_block_id;
+use sncast::helpers::block_id::BlockId;
 use sncast::helpers::command::process_command_result;
 use sncast::helpers::configuration::CastConfig;
 use sncast::helpers::rpc::RpcArgs;
@@ -15,10 +15,8 @@ use std::process::ExitCode;
 #[command(about = "Get the state update for the given block")]
 pub struct StateUpdate {
     /// Block identifier on which the state update should be fetched.
-    /// Possible values: `pre_confirmed`, `latest`, block hash (0x prefixed string)
-    /// and block number (u64)
     #[arg(default_value = "pre_confirmed")]
-    pub id: String,
+    pub id: BlockId,
 
     #[command(flatten)]
     pub rpc: RpcArgs,
@@ -31,7 +29,7 @@ pub async fn state_update(
 ) -> Result<ExitCode> {
     let provider = state_update.rpc.get_provider(&config, ui).await?;
 
-    let result = get_state_update(&provider, &state_update.id)
+    let result = get_state_update(&provider, state_update.id)
         .await
         .map_err(handle_starknet_command_error);
 
@@ -41,9 +39,8 @@ pub async fn state_update(
 #[expect(clippy::result_large_err)]
 async fn get_state_update(
     provider: &JsonRpcClient<HttpTransport>,
-    block_id: &str,
+    block_id: BlockId,
 ) -> Result<StateUpdateResponse, StarknetCommandError> {
-    let block_id = get_block_id(block_id)?;
     let state_update = provider
         .get_state_update(block_id)
         .await

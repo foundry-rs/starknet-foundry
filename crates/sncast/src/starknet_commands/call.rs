@@ -2,6 +2,7 @@ use crate::Arguments;
 use crate::starknet_commands::utils::felt_or_id::ContractAddress;
 use anyhow::Result;
 use clap::Args;
+use sncast::helpers::block_id;
 use sncast::helpers::rpc::RpcArgs;
 use sncast::response::call::CallResponse;
 use sncast::response::errors::StarknetCommandError;
@@ -25,10 +26,8 @@ pub struct Call {
     pub arguments: Arguments,
 
     /// Block identifier on which call should be performed.
-    /// Possible values: `pre_confirmed`, `latest`, block hash (0x prefixed string)
-    /// and block number (u64)
     #[arg(short, long, default_value = "pre_confirmed")]
-    pub block_id: String,
+    pub block_id: block_id::BlockId,
 
     #[command(flatten)]
     pub rpc: RpcArgs,

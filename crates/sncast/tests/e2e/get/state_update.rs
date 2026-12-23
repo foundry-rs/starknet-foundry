@@ -94,10 +94,7 @@ async fn test_invalid_block_id() {
 
     assert_stderr_contains(
         output,
-        indoc! {r"
-        Command: get state-update
-        Error: Incorrect value passed for block_id = invalid_block. Possible values are `pre_confirmed`, `latest`, block hash (hex) and block number (u64)
-        "},
+        "error: Incorrect value passed for block_id = invalid_block. Possible values are `pre_confirmed`, `latest`, `l1_accepted`, block hash (hex) and block number (u64)",
     );
 }
 
