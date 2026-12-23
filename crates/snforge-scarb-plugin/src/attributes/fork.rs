@@ -12,6 +12,10 @@ use cairo_lang_parser::utils::SimpleParserDatabase;
 use url::Url;
 
 mod block_id;
+mod block_numbers;
+
+/// Name of the `#[fork]` argument that makes the test run once per listed block.
+const BLOCK_NUMBERS_ARG: &str = "block_numbers";
 
 pub struct ForkCollector;
 
@@ -29,6 +33,10 @@ impl AttributeCollector for ForkCollector {
         args: Arguments,
         _warns: &mut Vec<Diagnostic>,
     ) -> Result<TokenStream, Diagnostics> {
+        if args.named().contains_key(BLOCK_NUMBERS_ARG) {
+            return Ok(block_numbers::for_each_block_args(db, &args)?);
+        }
+
         let expr = branch!(
             inline_args(db, &args),
             overridden_args(db, &args),
@@ -79,6 +87,7 @@ fn from_file_args(db: &SimpleParserDatabase, args: &Arguments) -> Result<TokenSt
 }
 
 fn overridden_args(db: &SimpleParserDatabase, args: &Arguments) -> Result<TokenStream, Diagnostic> {
+    args.assert_no_shorthand::<ForkCollector>()?;
     let &[arg] = args.unnamed().of_length::<1, ForkCollector>()?;
 
     let named_args = args.named();

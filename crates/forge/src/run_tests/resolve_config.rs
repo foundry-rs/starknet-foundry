@@ -35,6 +35,7 @@ pub async fn resolve_config(
 
         test_cases.push(TestCaseWithResolvedConfig::new(
             &case.name,
+            case.block_number,
             case.test_details.clone(),
             TestCaseResolvedConfig {
                 available_gas: case.config.available_gas,
@@ -130,6 +131,9 @@ fn replace_id_with_params(
 
             Ok(InlineForkConfig { url, block })
         }
+        RawForkConfig::InlineForEachBlock(_) | RawForkConfig::OverriddenForEachBlock(_) => {
+            unreachable!("tests with multiple fork blocks are split per block before resolving")
+        }
     }
 }
 
@@ -166,6 +170,7 @@ mod tests {
     ) -> TestCaseWithConfig {
         TestCaseWithConfig {
             name: name.to_string(),
+            block_number: None,
             config: TestCaseConfig {
                 available_gas: None,
                 ignored,

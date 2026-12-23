@@ -52,7 +52,7 @@ fn collection_and_summary() {
             {"test_target_location":"Lib","tests_num":0}
             {"test_target_location":"Tests","tests_num":1}
             {"summary":{"failed":1,"filtered":12,"ignored":0,"interrupted":0,"passed":0}}
-            {"failed_test_names":["simple_package_integrationtest::test_simple::test_failing"]}
+            {"failed_tests":[{"name":"simple_package_integrationtest::test_simple::test_failing"}]}
         "#},
     );
 }

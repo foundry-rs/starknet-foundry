@@ -74,6 +74,7 @@ pub fn check_available_gas(
     match summary {
         TestCaseSummary::Passed {
             name,
+            block_number,
             gas_info,
             debugging_trace,
             ..
@@ -86,6 +87,7 @@ pub fn check_available_gas(
         {
             TestCaseSummary::Failed {
                 name,
+                block_number,
                 msg: Some(format!(
                     "\n\tTest cost exceeded the available gas. Consumed l1_gas: ~{}, l1_data_gas: ~{}, l2_gas: ~{}",
                     gas_info.gas_used.l1_gas,

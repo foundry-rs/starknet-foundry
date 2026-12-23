@@ -42,7 +42,7 @@ use foundry_ui::{UI, components::labeled::LabeledMessage};
 use scarb_api::{CompilationOpts, get_contracts_artifacts_and_source_sierra_paths};
 use scarb_metadata::{Metadata, PackageMetadata};
 use shared::cache::usc_cache_dir;
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 use tokio::task::JoinHandle;
 
 type PrepareTargetHandle = JoinHandle<Result<PrepareTestTargetResult>>;
@@ -180,6 +180,19 @@ fn spawn_prepare_test_target(
     })
 }
 
+/// Counts distinct tests in the partition: test cases of one test run per block share its name.
+fn count_tests_in_partition(
+    test_cases: &[TestCaseWithResolvedConfig],
+    partitioning_config: &PartitionConfig,
+) -> usize {
+    test_cases
+        .iter()
+        .map(|test_case| sanitize_test_case_name(&test_case.name))
+        .filter(|name| partitioning_config.is_in_partition(name))
+        .collect::<HashSet<_>>()
+        .len()
+}
+
 fn sum_test_cases_from_test_target(
     test_cases: &[TestCaseWithResolvedConfig],
     partitioning_config: &PartitionConfig,
@@ -209,9 +222,11 @@ pub async fn run_for_package(
     // Resolve all targets first so the collected count includes #[ignore] filtering.
     let mut resolved_targets: Vec<(TestTargetLocation, Option<TestTargetWithResolvedConfig>)> =
         vec![];
-    let mut all_tests = 0;
     // Tests left after target preparation and runtime filtering (`#[ignore]`, rerun-failed, etc.).
     let mut not_filtered_total = 0;
+    // Tests excluded by runtime filtering. Counted per test, not per test case, to match
+    // `prefiltered_out_total`: a test run once per block counts once.
+    let mut filtered_out_total = 0;
     // Tests excluded before config resolution, currently by name filtering in `prepare_test_target`.
     let mut prefiltered_out_total = 0;
 
@@ -236,17 +251,16 @@ pub async fn run_for_package(
         )
         .await?;
 
-        let all = sum_test_cases_from_test_target(
-            &resolved.test_cases,
-            &tests_filter.partitioning_config,
-        );
+        let all_tests =
+            count_tests_in_partition(&resolved.test_cases, &tests_filter.partitioning_config);
         tests_filter.filter_tests(&mut resolved.test_cases)?;
-        let not_filtered = sum_test_cases_from_test_target(
+        let not_filtered_tests =
+            count_tests_in_partition(&resolved.test_cases, &tests_filter.partitioning_config);
+        filtered_out_total += all_tests - not_filtered_tests;
+        not_filtered_total += sum_test_cases_from_test_target(
             &resolved.test_cases,
             &tests_filter.partitioning_config,
         );
-        all_tests += all;
-        not_filtered_total += not_filtered;
 
         resolved_targets.push((tests_location, Some(resolved)));
     }
@@ -293,7 +307,7 @@ pub async fn run_for_package(
         summaries.push(s);
     }
 
-    let filtered_count = prefiltered_out_total + all_tests - not_filtered_total;
+    let filtered_count = prefiltered_out_total + filtered_out_total;
 
     ui.println(&TestsSummaryMessage::new(&summaries, filtered_count));
 

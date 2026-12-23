@@ -64,10 +64,18 @@ pub fn maybe_save_trace_and_profile(
     execution_data_to_save: &ExecutionDataToSave,
 ) -> Result<Option<PathBuf>> {
     if let AnyTestCaseSummary::Single(TestCaseSummary::Passed {
-        name, trace_data, ..
+        name,
+        block_number,
+        trace_data,
+        ..
     }) = result
         && execution_data_to_save.is_vm_trace_needed()
     {
+        // Test cases run per block share the name, so the block keeps their files apart
+        let name = match block_number {
+            Some(block_number) => format!("{name}_#block_{block_number}"),
+            None => name.clone(),
+        };
         let name = sanitize_filename::sanitize(name.replace("::", "_"));
         let trace_path = save_trace_data(&name, trace_data)?;
         if execution_data_to_save.profile {

@@ -14,7 +14,9 @@ use forge::scarb::config::ForkTarget;
 use forge::test_filter::TestsFilter;
 use tokio::runtime::Runtime;
 
-use crate::utils::runner::{Contract, assert_case_output_contains, assert_failed, assert_passed};
+use crate::utils::runner::{
+    Contract, TestCase, assert_case_output_contains, assert_failed, assert_passed,
+};
 use crate::utils::running_tests::run_test_case;
 use crate::utils::test_case;
 use cheatnet::runtime_extensions::forge_runtime_extension::contracts_data::ContractsData;
@@ -514,4 +516,77 @@ fn incompatible_abi() {
     let result = run_test_case(&test, ForgeTrackedResource::CairoSteps);
 
     assert_passed(&result);
+}
+
+#[test]
+fn fork_block_numbers() {
+    let test = test_case!(
+        formatdoc!(
+            r#"
+            #[test]
+            #[fork(url: "{testnet_node_url}", block_numbers: [54060, 54061])]
+            fn fork_block_numbers() {{
+                let block_number = starknet::get_block_info().unbox().block_number;
+                panic!("block number: {{block_number}}");
+            }}
+
+            #[test_case(1)]
+            #[test_case(2)]
+            #[fork(url: "{testnet_node_url}", block_numbers: [54060, 54061])]
+            #[fuzzer(runs: 3)]
+            #[test]
+            fn fork_block_numbers_with_test_case(x: u8) {{
+                let block_number = starknet::get_block_info().unbox().block_number;
+                assert!(block_number == 54060 || block_number == 54061);
+            }}
+        "#,
+            testnet_node_url = testnet_node_url()
+        )
+        .as_str()
+    );
+
+    let result = run_test_case(&test, ForgeTrackedResource::CairoSteps);
+
+    let test_target = TestCase::find_test_result(&result);
+    let mut cases: Vec<_> = test_target
+        .test_case_summaries
+        .iter()
+        .map(|case| {
+            let name = case.name().unwrap();
+            let name = name.rsplit("::").next().unwrap();
+            (name, case.block_number(), case.is_passed())
+        })
+        .collect();
+    cases.sort_unstable();
+
+    // Test cases run per block keep the name of the test
+    assert_eq!(
+        cases,
+        [
+            ("fork_block_numbers", Some(54060), false),
+            ("fork_block_numbers", Some(54061), false),
+            ("fork_block_numbers_with_test_case", Some(54060), true),
+            ("fork_block_numbers_with_test_case", Some(54061), true),
+            ("fork_block_numbers_with_test_case_1", Some(54060), true),
+            ("fork_block_numbers_with_test_case_1", Some(54061), true),
+            ("fork_block_numbers_with_test_case_2", Some(54060), true),
+            ("fork_block_numbers_with_test_case_2", Some(54061), true),
+        ]
+    );
+
+    for block_number in [54060, 54061] {
+        let case = test_target
+            .test_case_summaries
+            .iter()
+            .find(|case| {
+                case.name().unwrap().ends_with("::fork_block_numbers")
+                    && case.block_number() == Some(block_number)
+            })
+            .unwrap();
+        assert!(
+            case.msg()
+                .unwrap()
+                .contains(&format!("block number: {block_number}"))
+        );
+    }
 }

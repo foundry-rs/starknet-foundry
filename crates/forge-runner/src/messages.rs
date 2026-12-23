@@ -46,6 +46,8 @@ impl From<&AnyTestCaseSummary> for TestResultStatus {
 pub struct TestResultMessage {
     name: String,
     status: TestResultStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    block_number: Option<u64>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
     gas_usage: Option<GasVector>,
@@ -72,6 +74,7 @@ impl TestResultMessage {
             .name()
             .expect("Test result must have a name")
             .to_string();
+        let block_number = test_result.block_number();
 
         let debugging_trace = test_result.debugging_trace().cloned();
 
@@ -120,6 +123,7 @@ impl TestResultMessage {
         Self {
             name,
             status,
+            block_number,
             gas_usage,
             debugging_trace,
             fuzzer_report,
@@ -171,17 +175,19 @@ impl Message for TestResultMessage {
             .as_ref()
             .map_or_default(|trace| format!("\n{trace}"));
 
-        let fuzzer_report = self
+        // Fuzzer report is set only for fuzzer tests and gas usage only for the other ones
+        let fuzzer_report_or_gas_usage = self
             .fuzzer_report
             .as_ref()
-            .map_or_default(std::string::ToString::to_string);
-
-        let gas_usage = self.gas_usage.map_or_default(|gas| {
-            format!(
-                " (l1_gas: ~{}, l1_data_gas: ~{}, l2_gas: ~{})",
-                gas.l1_gas, gas.l1_data_gas, gas.l2_gas
-            )
-        });
+            .map(std::string::ToString::to_string)
+            .or_else(|| {
+                self.gas_usage.map(|gas| {
+                    format!(
+                        "l1_gas: ~{}, l1_data_gas: ~{}, l2_gas: ~{}",
+                        gas.l1_gas, gas.l1_data_gas, gas.l2_gas
+                    )
+                })
+            });
 
         let gas_report = self
             .gas_report
@@ -193,8 +199,15 @@ impl Message for TestResultMessage {
             .as_ref()
             .map_or_default(|res| res.format_for_display(self.tracked_resource));
 
+        let details = match (self.block_number, fuzzer_report_or_gas_usage) {
+            (Some(block_number), Some(summary)) => format!(" (block: {block_number}, {summary})"),
+            (Some(block_number), None) => format!(" (block: {block_number})"),
+            (None, Some(summary)) => format!(" ({summary})"),
+            (None, None) => String::new(),
+        };
+
         format!(
-            "{result_header} {result_name}{fuzzer_report}{gas_usage}{used_resources}{result_msg}{result_debug_trace}{gas_report}"
+            "{result_header} {result_name}{details}{used_resources}{result_msg}{result_debug_trace}{gas_report}"
         )
     }
 
@@ -219,9 +232,9 @@ enum FuzzerReport {
 impl Display for FuzzerReport {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            FuzzerReport::Passed { runs, gas_info } => write!(f, " (runs: {runs}, {gas_info})"),
+            FuzzerReport::Passed { runs, gas_info } => write!(f, "runs: {runs}, {gas_info}"),
             FuzzerReport::Failed { runs, args } => {
-                write!(f, " (runs: {runs}, arguments: {args:?})")
+                write!(f, "runs: {runs}, arguments: {args:?}")
             }
         }
     }

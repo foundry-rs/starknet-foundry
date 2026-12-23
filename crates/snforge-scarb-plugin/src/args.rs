@@ -102,6 +102,26 @@ impl Arguments {
         Ok(&self.named)
     }
 
+    /// Fails if any shorthand argument (e.g. `:block_number`) is present.
+    pub fn assert_no_shorthand<T: AttributeInfo>(&self) -> Result<(), Diagnostic> {
+        if self.shorthand.is_empty() {
+            return Ok(());
+        }
+
+        let mut found = self.shorthand.iter().collect::<Vec<_>>();
+        found.sort_by_key(|(pos, _)| **pos);
+
+        let invalid = found
+            .into_iter()
+            .map(|(_, name)| format!("<{name}>"))
+            .collect::<Vec<_>>()
+            .join(", ");
+
+        Err(T::error(format!(
+            "shorthand arguments are not supported, found: {invalid}"
+        )))
+    }
+
     #[inline]
     pub fn unnamed_only<T: AttributeInfo>(&self) -> Result<UnnamedArgs<'_>, Diagnostic> {
         if self.shorthand.is_empty() && self.named.is_empty() {
