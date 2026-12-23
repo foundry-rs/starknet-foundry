@@ -142,7 +142,7 @@ impl DevnetProvider {
     pub async fn impersonate_account(&self, account_address: Felt) -> Result<(), Error> {
         self.send_request::<_, EmptyResponse>(
             DevnetProviderMethod::ImpersonateAccount,
-            json!({ "account_address": account_address }),
+            ImpersonateParams { account_address },
         )
         .await?;
         Ok(())
@@ -152,7 +152,7 @@ impl DevnetProvider {
     pub async fn stop_impersonate_account(&self, account_address: Felt) -> Result<(), Error> {
         self.send_request::<_, EmptyResponse>(
             DevnetProviderMethod::StopImpersonateAccount,
-            json!({ "account_address": account_address }),
+            ImpersonateParams { account_address },
         )
         .await?;
         Ok(())
@@ -230,6 +230,11 @@ pub struct MintResponse {
     pub new_balance: U256,
     pub unit: PriceUnit,
     pub tx_hash: Felt,
+}
+
+#[derive(Serialize)]
+struct ImpersonateParams {
+    account_address: Felt,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
