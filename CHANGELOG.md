@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--keystore` and `--keystore-password-env` flags for `sncast account create` and `sncast account import` to store an account's private key in an encrypted keystore referenced from the accounts file. Such accounts are then selected by name with `--account`, like any other account. The keystore password is read from the configured environment variable (or `SNCAST_KEYSTORE_PASSWORD` by default), or prompted for in an interactive terminal.
 - `sncast account delete --chain-id` for selecting the account's chain, including custom chains.
 - `sncast account migrate` command to update the schema of the accounts file to latest version.
+- `sncast account import-starkli` command to convert a starkli account file and its encrypted keystore into a native sncast account, keeping the existing keystore as the account's signer. Only deployed accounts can be imported.
 - `--skip-if-declared` flag for `sncast declare`. If the class is already declared, the command exits successfully and prints the existing class hash.
 
 #### Changed
