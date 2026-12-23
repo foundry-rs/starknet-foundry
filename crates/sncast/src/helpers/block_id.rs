@@ -70,6 +70,8 @@ impl TypedValueParser for BlockIdParser {
                 PossibleValue::new("pre_confirmed"),
                 PossibleValue::new("latest"),
                 PossibleValue::new("l1_accepted"),
+                PossibleValue::new("<BLOCK_HASH>"),
+                PossibleValue::new("<BLOCK_NUMBER>"),
             ]
             .into_iter(),
         ))
