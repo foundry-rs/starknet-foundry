@@ -48,6 +48,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `u96` values above `2^96 - 1` are now rejected before being serialized into calldata.
 - Double quotes and backslashes inside `ByteArray` values are now escaped when calldata or outputs are shown in Cairo-like form.
 
+### Cast
+
+#### Fixed
+
+- `--arguments` values for `felt252`, `ContractAddress`, `ClassHash`, `StorageAddress` and `EthAddress` that do not fit in a felt (absolute value of at least the field prime) are now rejected instead of being silently reduced modulo the prime.
+
 ## [0.65.0] - 2026-11-27
 
 ### Forge
