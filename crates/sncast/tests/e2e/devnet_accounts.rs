@@ -1,7 +1,7 @@
-use crate::helpers::constants::{MAP_CONTRACT_ADDRESS_SEPOLIA, URL};
+use crate::helpers::constants::{DEVNET_ACCOUNTS_NUMBER, MAP_CONTRACT_ADDRESS_SEPOLIA, URL};
 use crate::helpers::fixtures::copy_file;
 use crate::helpers::runner::runner;
-use indoc::indoc;
+use indoc::{formatdoc, indoc};
 use shared::test_utils::node_url::testnet_node_url;
 use shared::test_utils::output_assert::{assert_stderr_contains, assert_stdout_contains};
 use tempfile::tempdir;
@@ -80,7 +80,7 @@ pub async fn explicit_nonexistent_accounts_file_errors() {
 }
 
 #[test_case(0)]
-#[test_case(21)]
+#[test_case(DEVNET_ACCOUNTS_NUMBER + 1)]
 #[tokio::test]
 pub async fn account_number_out_of_range(account_number: u8) {
     let temp_dir = tempdir().expect("Unable to create a temporary directory");
@@ -105,10 +105,10 @@ pub async fn account_number_out_of_range(account_number: u8) {
 
     assert_stderr_contains(
         output,
-        indoc! {
+        formatdoc! {
             "
-            Error: Devnet account number must be between 1 and 20
-            "
+            Error: Devnet account number must be between 1 and {}
+            ", DEVNET_ACCOUNTS_NUMBER
         },
     );
 }
@@ -171,7 +171,7 @@ pub async fn explicit_accounts_file_without_devnet_account() {
         "--accounts-file",
         accounts_file,
         "--account",
-        "devnet-2",
+        "devnet-4",
         "invoke",
         "--url",
         URL,

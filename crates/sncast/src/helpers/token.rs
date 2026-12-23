@@ -1,6 +1,6 @@
 use clap::ValueEnum;
 use serde::Serialize;
-use starknet_rust::macros::felt;
+use starknet_rust::{core::types::PriceUnit, macros::felt};
 use starknet_types_core::felt::Felt;
 
 const STRK_CONTRACT_ADDRESS: Felt =
@@ -31,6 +31,24 @@ impl Token {
         match self {
             Token::Strk => TokenUnit::Fri,
             Token::Eth => TokenUnit::Wei,
+        }
+    }
+}
+
+impl From<Token> for PriceUnit {
+    fn from(value: Token) -> Self {
+        match value {
+            Token::Strk => Self::Fri,
+            Token::Eth => Self::Wei,
+        }
+    }
+}
+
+impl From<PriceUnit> for TokenUnit {
+    fn from(value: PriceUnit) -> Self {
+        match value {
+            PriceUnit::Wei => Self::Wei,
+            PriceUnit::Fri => Self::Fri,
         }
     }
 }

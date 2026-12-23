@@ -6,6 +6,7 @@ mod config_path;
 mod declare;
 mod declare_from;
 mod deploy;
+mod devnet;
 mod devnet_accounts;
 mod fee;
 mod get;

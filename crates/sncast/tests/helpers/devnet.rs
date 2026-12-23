@@ -1,5 +1,5 @@
 use crate::helpers::constants::{
-    DEVNET_ACCOUNTS_NUMBER, DEVNET_FORK_BLOCK_NUMBER, DEVNET_SEED, URL,
+    DEVNET_ACCOUNTS_NUMBER, DEVNET_FORK_BLOCK_NUMBER, DEVNET_INITIAL_BALANCE, DEVNET_SEED, URL,
 };
 use crate::helpers::fixtures::{
     deploy_braavos_account, deploy_cairo_0_account, deploy_latest_oz_account, deploy_ready_account,
@@ -71,7 +71,7 @@ fn start_devnet() {
             "--fork-upstream-caching",
             "true",
             "--initial-balance",
-            "9999999999999999999999999999999",
+            &DEVNET_INITIAL_BALANCE.to_string(),
             "--accounts",
             &DEVNET_ACCOUNTS_NUMBER.to_string(),
         ])

@@ -3,6 +3,7 @@ use std::num::{NonZeroU8, NonZeroU16};
 use crate::starknet_commands::declare::{DeclareCommonArgs, declare_with_artifacts};
 use crate::starknet_commands::declare_from::DeclareFrom;
 use crate::starknet_commands::deploy::{DeployArguments, DeployCommonArgs};
+use crate::starknet_commands::devnet::Devnet;
 use crate::starknet_commands::get::Get;
 use crate::starknet_commands::invoke::InvokeCommonArgs;
 use crate::starknet_commands::utils::felt_or_id::resolve_calldata_to_felts;
@@ -161,6 +162,9 @@ enum Commands {
 
     /// Deploy a contract
     Deploy(Deploy),
+
+    /// Interact with a devnet instance
+    Devnet(Devnet),
 
     /// Call a contract
     Call(Call),
@@ -354,7 +358,8 @@ fn resolve_fee_args(command: &mut Commands, config: &FeeParams) {
         | Commands::Verify(_)
         | Commands::Completions(_)
         | Commands::Utils(_)
-        | Commands::Ledger(_) => return,
+        | Commands::Ledger(_)
+        | Commands::Devnet(_) => return,
     };
 
     *fee_args = fee_args.resolve(config);
@@ -377,6 +382,7 @@ async fn run_async_command(mut cli: Cli, config: CastConfig, ui: &UI) -> Result<
         Commands::DeclareFrom(args) => {
             starknet_commands::declare_from::declare_from(args, wait_config, config, ui).await
         }
+        Commands::Devnet(args) => starknet_commands::devnet::devnet(args, config, ui).await,
         Commands::Deploy(deploy) => {
             if deploy.common.contract_identifier.contract_name.is_none() && deploy.no_abi {
                 bail!("`--no-abi` can only be used with `--contract-name`");

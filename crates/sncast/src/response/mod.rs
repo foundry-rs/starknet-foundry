@@ -6,6 +6,7 @@ pub mod completions;
 pub mod config_path;
 pub mod declare;
 pub mod deploy;
+pub mod devnet;
 pub mod dry_run;
 pub mod errors;
 pub mod explorer_link;

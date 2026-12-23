@@ -2,26 +2,38 @@ use crate::accounts::AccountRecord;
 use crate::signers::{PrivateKeySpec, SignerSpec};
 use ::serde::{Deserialize, Serialize, de::DeserializeOwned};
 use anyhow::{Context, Error, ensure};
+use primitive_types::U256;
 use reqwest::Client;
 use serde_json::json;
+use starknet_rust::core::types::{BlockId, PriceUnit};
+use starknet_rust::providers::JsonRpcClient;
+use starknet_rust::providers::jsonrpc::HttpTransport;
 use starknet_types_core::felt::Felt;
 use url::Url;
+
+use super::serde::{deserialize_decimal_u256, serialize_u256};
 
 /// A Devnet-RPC client.
 #[derive(Debug, Clone)]
 pub struct DevnetProvider {
     client: Client,
-    url: Url,
+    pub url: Url,
 }
 
 /// All Devnet-RPC methods as listed in the official docs.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub enum DevnetProviderMethod {
+    #[serde(rename = "devnet_getAccountBalance")]
+    GetAccountBalance,
+
     #[serde(rename = "devnet_getConfig")]
     GetConfig,
 
     #[serde(rename = "devnet_getPredeployedAccounts")]
     GetPredeployedAccounts,
+
+    #[serde(rename = "devnet_mint")]
+    Mint,
 }
 
 impl DevnetProvider {
@@ -67,6 +79,41 @@ impl DevnetProvider {
         }
     }
 
+    /// Fetches an account's balance. Devnet defaults to FRI and the latest block.
+    pub async fn get_account_balance(
+        &self,
+        address: Felt,
+        unit: Option<PriceUnit>,
+        block_id: Option<BlockId>,
+    ) -> Result<AccountBalanceResponse, Error> {
+        self.send_request(
+            DevnetProviderMethod::GetAccountBalance,
+            AccountBalanceParams {
+                address,
+                unit,
+                block_id,
+            },
+        )
+        .await
+    }
+
+    pub async fn mint(
+        &self,
+        address: Felt,
+        amount: U256,
+        unit: Option<PriceUnit>,
+    ) -> Result<MintResponse, Error> {
+        self.send_request(
+            DevnetProviderMethod::Mint,
+            MintParams {
+                address,
+                amount,
+                unit,
+            },
+        )
+        .await
+    }
+
     /// Fetches the current Devnet configuration.
     pub async fn get_config(&self) -> Result<Config, Error> {
         self.send_request(DevnetProviderMethod::GetConfig, json!({}))
@@ -103,6 +150,39 @@ impl DevnetProvider {
     }
 }
 
+#[derive(Serialize)]
+struct AccountBalanceParams {
+    address: Felt,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unit: Option<PriceUnit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    block_id: Option<BlockId>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct AccountBalanceResponse {
+    #[serde(deserialize_with = "deserialize_decimal_u256")]
+    pub amount: U256,
+    pub unit: PriceUnit,
+}
+
+#[derive(Serialize)]
+struct MintParams {
+    address: Felt,
+    #[serde(serialize_with = "serialize_u256")]
+    amount: U256,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unit: Option<PriceUnit>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct MintResponse {
+    #[serde(deserialize_with = "deserialize_decimal_u256")]
+    pub new_balance: U256,
+    pub unit: PriceUnit,
+    pub tx_hash: Felt,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Config {
     pub seed: u32,
@@ -129,5 +209,11 @@ impl From<&PredeployedAccount> for AccountRecord {
             account_type: None,
             signer: SignerSpec::PrivateKey(PrivateKeySpec::new(predeployed_account.private_key)),
         }
+    }
+}
+
+impl From<DevnetProvider> for JsonRpcClient<HttpTransport> {
+    fn from(value: DevnetProvider) -> Self {
+        JsonRpcClient::new(HttpTransport::new(value.url))
     }
 }

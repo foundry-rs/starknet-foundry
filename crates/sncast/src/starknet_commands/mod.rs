@@ -5,6 +5,7 @@ pub mod config_path;
 pub mod declare;
 pub mod declare_from;
 pub mod deploy;
+pub mod devnet;
 pub mod get;
 pub mod invoke;
 pub mod ledger;
