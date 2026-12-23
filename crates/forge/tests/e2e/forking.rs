@@ -1,10 +1,13 @@
 use super::common::runner::{
     BASE_FILE_PATTERNS, Package, runner, setup_package_with_file_patterns, test_runner,
 };
+use camino::Utf8PathBuf;
+use cheatnet::forking::cache::cache_file_path_from_fork_config;
 use indoc::{formatdoc, indoc};
 use shared::cache::DEFAULT_CACHE_DIR;
-use shared::test_utils::node_url::node_rpc_url;
+use shared::test_utils::node_url::testnet_node_url;
 use shared::test_utils::output_assert::assert_stdout_contains;
+use starknet_api::block::BlockNumber;
 use std::fs;
 
 #[test]
@@ -50,10 +53,18 @@ fn with_cache() {
         .concat(),
     );
 
+    let cache_dir = Utf8PathBuf::from_path_buf(temp.path().join(DEFAULT_CACHE_DIR)).unwrap();
+    let expected_cache_file =
+        cache_file_path_from_fork_config(&testnet_node_url(), BlockNumber(54060), &cache_dir);
+    assert!(
+        expected_cache_file.exists(),
+        "Cache file name in tests/data/forking/{DEFAULT_CACHE_DIR}/ does not match the testnet node URL. Rename it to `{}`",
+        expected_cache_file.file_name().unwrap()
+    );
+
     let output = test_runner(&temp)
         .args(["--exact", "forking::tests::test_fork_simple"])
         .assert()
-        // if this fails after bumping rpc version change cache file name (name contains url) in tests/data/forking/.snfoundry_cache/
         .code(1);
 
     assert_stdout_contains(
@@ -164,7 +175,7 @@ fn printing_latest_block_number() {
         ]
         .concat(),
     );
-    let node_rpc_url = node_rpc_url();
+    let url = testnet_node_url();
 
     let output = test_runner(&temp)
         .args(["--exact", "forking::tests::print_block_number_when_latest"])
@@ -183,7 +194,7 @@ fn printing_latest_block_number() {
         [PASS] forking::tests::print_block_number_when_latest [..]
         Tests: 1 passed, 0 failed, 0 ignored, 5 filtered out
 
-        Latest block number = [..] for url = {node_rpc_url}
+        Latest block number = [..] for url = {url}
         "},
     );
 }

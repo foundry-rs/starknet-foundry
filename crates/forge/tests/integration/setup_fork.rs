@@ -31,7 +31,7 @@ use forge_runner::scarb::load_test_artifacts;
 use scarb_api::ScarbCommand;
 use scarb_api::metadata::metadata_for_dir;
 use shared::cache::{DEFAULT_CACHE_DIR, usc_cache_dir};
-use shared::test_utils::node_url::node_rpc_url;
+use shared::test_utils::node_url::testnet_node_url;
 
 #[test]
 fn fork_simple_decorator() {
@@ -67,7 +67,7 @@ fn fork_simple_decorator() {
                 assert(balance == 100, 'Balance should be 100');
             }}
         "#,
-        node_rpc_url()
+        testnet_node_url()
     ).as_str());
 
     let result = run_test_case(&test, ForgeTrackedResource::CairoSteps);
@@ -194,7 +194,7 @@ fn fork_aliased_decorator() {
                     }),
                     fork_targets: vec![ForkTarget {
                         name: "FORK_NAME_FROM_SCARB_TOML".to_string(),
-                        url: node_rpc_url().as_str().parse().unwrap(),
+                        url: testnet_node_url().as_str().parse().unwrap(),
                         block_id: BlockId::BlockTag,
                     }],
                 },
@@ -311,7 +311,7 @@ fn fork_aliased_decorator_overriding() {
                     }),
                     fork_targets: vec![ForkTarget {
                         name: "FORK_NAME_FROM_SCARB_TOML".to_string(),
-                        url: node_rpc_url().as_str().parse().unwrap(),
+                        url: testnet_node_url().as_str().parse().unwrap(),
                         block_id: BlockId::BlockNumber(12_341_234),
                     }],
                 },
@@ -349,7 +349,7 @@ fn fork_cairo0_contract() {
                 assert(total_supply == 88730316280408105750094, 'Wrong total supply');
             }}
         "#,
-        node_rpc_url()
+        testnet_node_url()
     ).as_str());
 
     let result = run_test_case(&test, ForgeTrackedResource::CairoSteps);
@@ -374,7 +374,7 @@ fn get_block_info_in_forked_block() {
             }}
 
             #[test]
-            #[fork(url: "{node_rpc_url}", block_number: 54060)]
+            #[fork(url: "{testnet_node_url}", block_number: 54060)]
             fn test_fork_get_block_info_contract_on_testnet() {{
                 let dispatcher = IBlockInfoCheckerDispatcher {{
                     contract_address: contract_address_const::<0x3d80c579ad7d83ff46634abe8f91f9d2080c5c076d4f0f59dd810f9b3f01164>()
@@ -391,7 +391,7 @@ fn get_block_info_in_forked_block() {
             }}
 
             #[test]
-            #[fork(url: "{node_rpc_url}", block_number: 54060)]
+            #[fork(url: "{testnet_node_url}", block_number: 54060)]
             fn test_fork_get_block_info_test_state() {{
                 let block_info = starknet::get_block_info().unbox();
                 assert(block_info.block_timestamp == 1711645884, block_info.block_timestamp.into());
@@ -401,7 +401,7 @@ fn get_block_info_in_forked_block() {
             }}
 
             #[test]
-            #[fork(url: "{node_rpc_url}", block_number: 54060)]
+            #[fork(url: "{testnet_node_url}", block_number: 54060)]
             fn test_fork_get_block_info_contract_deployed() {{
                 let contract = declare("BlockInfoChecker").unwrap().contract_class();
                 let (contract_address, _) = contract.deploy(@ArrayTrait::new()).unwrap();
@@ -418,7 +418,7 @@ fn get_block_info_in_forked_block() {
             }}
 
             #[test]
-            #[fork(url: "{node_rpc_url}", block_tag: latest)]
+            #[fork(url: "{testnet_node_url}", block_tag: latest)]
             fn test_fork_get_block_info_latest_block() {{
                 let block_info = starknet::get_block_info().unbox();
                 assert(block_info.block_timestamp > 1711645884, block_info.block_timestamp.into());
@@ -426,7 +426,7 @@ fn get_block_info_in_forked_block() {
             }}
 
             #[test]
-            #[fork(url: "{node_rpc_url}", block_hash: 0x06ae121e46f5375f93b00475fb130348ae38148e121f84b0865e17542e9485de)]
+            #[fork(url: "{testnet_node_url}", block_hash: 0x06ae121e46f5375f93b00475fb130348ae38148e121f84b0865e17542e9485de)]
             fn test_fork_get_block_info_block_hash() {{
                 let block_info = starknet::get_block_info().unbox();
                 assert(block_info.block_timestamp == 1711645884, block_info.block_timestamp.into());
@@ -436,7 +436,7 @@ fn get_block_info_in_forked_block() {
             }}
 
             #[test]
-            #[fork(url: "{node_rpc_url}", block_hash: 3021433528476416000728121069095289682281028310523383289416465162415092565470)]
+            #[fork(url: "{testnet_node_url}", block_hash: 3021433528476416000728121069095289682281028310523383289416465162415092565470)]
             fn test_fork_get_block_info_block_hash_with_number() {{
                 let block_info = starknet::get_block_info().unbox();
                 assert(block_info.block_timestamp == 1711645884, block_info.block_timestamp.into());
@@ -445,7 +445,7 @@ fn get_block_info_in_forked_block() {
                 assert(block_info.sequencer_address == expected_sequencer_addr, block_info.sequencer_address.into());
             }}
         "#,
-        node_rpc_url = node_rpc_url()
+        testnet_node_url = testnet_node_url()
     ).as_str(),
     Contract::from_code_path("contract::BlockInfoChecker".to_string(),
         Path::new("tests/data/contracts/block_info_checker.cairo"),
@@ -467,7 +467,7 @@ fn fork_get_block_info_fails() {
                 starknet::get_block_info();
             }}
         "#,
-            node_rpc_url()
+            testnet_node_url()
         )
         .as_str()
     );
@@ -507,7 +507,7 @@ fn incompatible_abi() {
                 assert(propdetails.payload == 8, 'payload not match');
             }}
         "#,
-        node_rpc_url()
+        testnet_node_url()
     )
     .as_str());
 

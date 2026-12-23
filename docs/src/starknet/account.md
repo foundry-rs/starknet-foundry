@@ -45,7 +45,7 @@ After prefunding the account, run:
 sncast --accounts-file [..]accounts.json account deploy --url [..] --name new_account
 
 To see account creation details, visit:
-account: https://sepolia.voyager.online/contract/[..]
+Account: https://sepolia.voyager.online/contract/[..]
 ```
 
 </details>
@@ -86,7 +86,7 @@ Success: Account deployed
 Transaction Hash: 0x[..]
 
 To see invocation details, visit:
-transaction: https://sepolia.voyager.online/tx/[..]
+Transaction: https://sepolia.voyager.online/tx/[..]
 ```
 
 </details>
@@ -99,6 +99,30 @@ For a detailed CLI description, see [account deploy command reference](../append
 If you created an account with `sncast account create` it by default it will be saved in
 `~/.starknet_accounts/starknet_open_zeppelin_accounts.json` file which we call `default accounts file` in the following
 sections.
+
+Native accounts files use a versioned schema. Version 2 groups accounts by the chain ID of their network (e.g. `SN_SEPOLIA`) below the `accounts` field and gives every account exactly one explicitly tagged signer:
+
+```json
+{
+  "version": 2,
+  "accounts": {
+    "SN_SEPOLIA": {
+      "alice": {
+        "public_key": "0x123",
+        "address": "0x456",
+        "deployed": true,
+        "signer": {
+          "type": "keystore",
+          "path": "keys/alice.json",
+          "password_env": "ALICE_KEYSTORE_PASSWORD"
+        }
+      }
+    }
+  }
+}
+```
+
+Supported signer types are `private_key`, `keystore`, and `ledger`. Relative keystore paths are resolved from the accounts file's directory, not the current working directory.
 
 ### [`account import`](../appendix/sncast/account/import.md)
 
@@ -118,7 +142,7 @@ $ sncast \
 
 ### [`account list`](../appendix/sncast/account/list.md)
 
-List all accounts saved in `accounts file`, grouped based on the networks they are defined on.
+List all accounts saved in `accounts file`, grouped based on the chain IDs they are defined on.
 
 <!-- TODO(#2736) -->
 <!-- { "ignored_output": true } -->
@@ -132,7 +156,7 @@ $ sncast account list
 ```shell
 Accounts File:  [..]
 
-alpha-sepolia
+SN_SEPOLIA
   my_account
     Address:    0x6f4621e7ad43707b3f69f9df49425c3d94fdc5ab2e444bfa0e7e4edeff7992d
     Type:       OpenZeppelin
@@ -148,7 +172,7 @@ alpha-sepolia
     Salt:       [..]
     Legacy:     false
 
-To show private keys too, run with --display-private-keys or -p
+To include private keys in the output, run with --display-private-keys or -p
 ```
 
 </details>
@@ -167,8 +191,18 @@ confirm the deletion.
 ```shell
 $ sncast account delete \
     --name new_account \
-    --network-name alpha-sepolia
+    --chain-id SN_SEPOLIA
 ```
+
+### [`account migrate`](../appendix/sncast/account/migrate.md)
+
+Legacy unversioned accounts files remain readable. Upgrade the selected accounts file (the default one, or the one passed with `--accounts-file`) explicitly with:
+
+```shell
+$ sncast account migrate
+```
+
+Network names used by V1 files are replaced by chain IDs, e.g. `alpha-sepolia` becomes `SN_SEPOLIA`. The original V1 document is saved beside it with a `.v1.bak` suffix, e.g. `accounts.json.v1.bak`. Read-only commands never rewrite a V1 file; the first successful account mutation also upgrades it automatically.
 
 ### Advanced Use Cases
 
@@ -249,39 +283,24 @@ $ sncast \
 
 A signing confirmation will appear on the Ledger device. See [Ledger Hardware Wallet](./ledger.md) for full details.
 
-#### Using Keystore and Starkli Account
+#### Using a Native Keystore Signer
 
-Accounts created and deployed with [starkli](https://book.starkli.rs/accounts#accounts) can be used by specifying the [
-`--keystore` argument](../appendix/sncast/common.md#--keystore--k-path_to_keystore_file).
+`account create` can encrypt the generated key instead of storing it directly in the accounts file:
 
-> 💡 **Info**
-> When passing the `--keystore` argument, `--account` argument must be a path to the starkli account JSON file.
-
-<!-- Snippets is ignored, because typing password for keystore uses interactive mode -->
-<!-- { "ignored": true } -->
 ```shell
-$ sncast \
-    --keystore keystore.json \
-    --account account.json  \
-    declare \
-	--network sepolia \
-    --contract-name my_contract \
+$ export ALICE_KEYSTORE_PASSWORD="a strong password"
 ```
 
-#### Creating an Account With Starkli-Style Keystore
-
-It is possible to create an openzeppelin account with keystore in a similar
-way [starkli](https://book.starkli.rs/accounts#accounts) does.
-
-<!-- Snippets is ignored, because typing password for keystore uses interactive mode -->
 <!-- { "ignored": true } -->
 ```shell
 $ sncast \
-    --keystore my_key.json \
-    --account my_account.json \
     account create \
-    --network sepolia
+    --network sepolia \
+    --name alice \
+    --keystore keys/alice.json \
+    --keystore-password-env ALICE_KEYSTORE_PASSWORD
 ```
 
-The command above will generate a keystore file containing the private key, as well as an account file containing the
-openzeppelin account info that can later be used with starkli.
+An existing encrypted key can be attached during `account import` with the same two keystore options. All later commands select `alice` like any private-key or Ledger account; no global `--keystore` flag is needed.
+
+The password is read from the signer's `password_env` if configured, otherwise from `SNCAST_KEYSTORE_PASSWORD`; a configured `password_env` never falls back to `SNCAST_KEYSTORE_PASSWORD`. If the variable is not set, an interactive terminal prompts for the password; otherwise the command fails. Password values are never written to the accounts file.

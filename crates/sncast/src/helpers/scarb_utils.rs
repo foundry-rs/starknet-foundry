@@ -122,7 +122,6 @@ pub fn build(
 ) -> Result<(), ScarbCommandError> {
     let filter = PackagesFilter::generate_for::<Metadata>([package].into_iter());
 
-    let mut cmd = ScarbCommand::new_with_stdio();
     let metadata =
         get_scarb_metadata_with_deps(&config.scarb_toml_path).expect("Failed to obtain metadata");
     let profile = if metadata.profiles.contains(&config.profile) {
@@ -130,16 +129,14 @@ pub fn build(
     } else {
         default_profile
     };
-    cmd.arg("--profile")
+    ScarbCommand::new_with_stdio()
+        .json(config.json)
+        .arg("--profile")
         .arg(profile)
         .arg("build")
         .manifest_path(&config.scarb_toml_path)
-        .packages_filter(filter);
-
-    if config.json {
-        cmd.json();
-    }
-    cmd.run()
+        .packages_filter(filter)
+        .run()
 }
 
 fn contracts_data_to_artifacts(contracts: ContractsData) -> ContractArtifactsMap {

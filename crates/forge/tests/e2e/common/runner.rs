@@ -8,7 +8,7 @@ use camino::Utf8PathBuf;
 use indoc::formatdoc;
 use shared::command::CommandExt;
 use shared::test_utils::nextest::is_nextest;
-use shared::test_utils::node_url::node_rpc_url;
+use shared::test_utils::node_url::testnet_node_url;
 use snapbox::cargo_bin;
 use snapbox::cmd::Command as SnapboxCommand;
 use std::path::{Path, PathBuf};
@@ -134,7 +134,7 @@ pub(crate) fn setup_package_at_path(package_path: Utf8PathBuf) -> TempDir {
 }
 
 fn replace_node_rpc_url_placeholders(dir_path: &Path) {
-    let url = node_rpc_url();
+    let url = testnet_node_url();
     let temp_dir_files = WalkDir::new(dir_path);
     for entry in temp_dir_files {
         let entry = entry.unwrap();

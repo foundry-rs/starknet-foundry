@@ -5,7 +5,7 @@ use cheatnet::predeployment::erc20::eth::ETH_CONTRACT_ADDRESS;
 use cheatnet::predeployment::erc20::strk::STRK_CONTRACT_ADDRESS;
 use forge_runner::forge_config::ForgeTrackedResource;
 use indoc::{formatdoc, indoc};
-use shared::test_utils::node_url::node_rpc_url;
+use shared::test_utils::node_url::testnet_node_url;
 use std::path::Path;
 use test_case::test_case;
 
@@ -202,7 +202,7 @@ fn test_set_balance_with_fork(token: &str, balance_before: [u128; 2]) {
                 assert_eq!(balance_after, array![10, 0].span(), "Balance should should be 10");
         }}
         "#,
-            node_rpc_url(),
+            testnet_node_url(),
         )
         .as_str(),
         Contract::from_code_path("contract::HelloStarknet".to_string(),
