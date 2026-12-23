@@ -6,7 +6,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 use clap::Args;
 use configuration::resolve_config_file;
 use foundry_ui::UI;
-use sncast::accounts::{AccountRecord, AccountRepository, AccountType};
+use sncast::accounts::{AccountName, AccountRecord, AccountRepository, AccountType, ChainId};
 use sncast::compat::starkli;
 use sncast::helpers::configuration::CastConfig;
 use sncast::helpers::rpc::RpcArgs;
@@ -69,6 +69,13 @@ pub async fn import_starkli(
         import.keystore_password_env.clone(),
     );
 
+    let chain_id = get_chain_id(provider).await?;
+
+    // Check the name before prompting for the password and decrypting the keystore.
+    if let Some(name) = import.name.as_deref() {
+        repository.ensure_name_available(&ChainId::from(chain_id), &AccountName::new(name)?)?;
+    }
+
     let password = keystore_password(&credential_spec)?;
 
     let mut account = native_account_from_starkli(
@@ -104,7 +111,6 @@ pub async fn import_starkli(
         );
     }
 
-    let chain_id = get_chain_id(provider).await?;
     account.legacy = Some(check_if_legacy_contract(Some(class_hash), address, provider).await?);
     account.deployed = Some(true);
     account.class_hash = Some(class_hash);
@@ -185,7 +191,6 @@ fn native_account_from_starkli(
 mod tests {
     use super::*;
     use serde_json::{Value, json};
-    use sncast::accounts::{AccountName, ChainId};
     use sncast::signers::KeystoreFile;
     use starknet_rust::core::utils::get_selector_from_name;
     use starknet_rust::signers::SigningKey;
@@ -277,6 +282,15 @@ mod tests {
     /// Writes `account` as a starkli account file next to a keystore for [`public_key`] and
     /// imports it into a fresh accounts file.
     async fn run_import(server: &MockServer, account: &Value) -> ImportRun {
+        run_import_with_accounts(server, account, ACCOUNTS_FILE_CONTENTS).await
+    }
+
+    /// Like [`run_import`], but starts from an accounts file with `accounts_file_contents`.
+    async fn run_import_with_accounts(
+        server: &MockServer,
+        account: &Value,
+        accounts_file_contents: &[u8],
+    ) -> ImportRun {
         let directory = tempfile::tempdir().unwrap();
         let root = Utf8PathBuf::from_path_buf(directory.path().to_owned()).unwrap();
         let keystore = root.join("key.json");
@@ -285,7 +299,7 @@ mod tests {
         let starkli_file = root.join("starkli.json");
         std::fs::write(&starkli_file, serde_json::to_vec(account).unwrap()).unwrap();
         let accounts_file = root.join("accounts.json");
-        std::fs::write(&accounts_file, ACCOUNTS_FILE_CONTENTS).unwrap();
+        std::fs::write(&accounts_file, accounts_file_contents).unwrap();
         let repository = AccountRepository::try_new(&accounts_file).unwrap();
 
         let import = ImportStarkli {
@@ -325,13 +339,21 @@ mod tests {
     }
 
     fn assert_failed_without_saving(run: ImportRun, expected_error: &str) {
+        assert_failed_with_accounts(run, expected_error, ACCOUNTS_FILE_CONTENTS);
+    }
+
+    fn assert_failed_with_accounts(
+        run: ImportRun,
+        expected_error: &str,
+        accounts_file_contents: &[u8],
+    ) {
         let Err(error) = run.result else {
             panic!("import unexpectedly succeeded");
         };
         assert!(format!("{error:#}").contains(expected_error), "{error:#}");
         assert_eq!(
             std::fs::read(&run.accounts_file).unwrap(),
-            ACCOUNTS_FILE_CONTENTS
+            accounts_file_contents
         );
     }
 
@@ -515,5 +537,39 @@ mod tests {
             assert_eq!(record.account_type, Some(AccountType::Ready));
             assert_eq!(record.deployed, Some(true));
         }
+    }
+
+    #[tokio::test]
+    async fn import_starkli_rejects_taken_name_before_decrypting() {
+        let server = MockServer::start().await;
+        // Only the chain ID is mocked: the import must fail before any other RPC call.
+        mock_rpc(&server, "starknet_chainId", json!({"result": "0x1"})).await;
+        let accounts_file_contents = br#"{
+            "version": 2,
+            "accounts": {
+                "0x1": {
+                    "imported": {
+                        "public_key": "0x1",
+                        "address": "0x3",
+                        "signer": {"type": "keystore", "path": "/keys/imported.json"}
+                    }
+                }
+            }
+        }"#;
+
+        let run = run_import_with_accounts(
+            &server,
+            &open_zeppelin_account(Some(json!("0x123")), json!("0x456")),
+            accounts_file_contents,
+        )
+        .await;
+
+        assert_failed_with_accounts(
+            run,
+            "account `imported` already exists for chain ID",
+            accounts_file_contents,
+        );
+        let requests = server.received_requests().await.unwrap();
+        assert_eq!(requests.len(), 1, "{requests:?}");
     }
 }
