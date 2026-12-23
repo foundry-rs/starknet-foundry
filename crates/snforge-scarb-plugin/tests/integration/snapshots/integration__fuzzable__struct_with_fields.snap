@@ -3,6 +3,7 @@ source: tests/integration/fuzzable.rs
 expression: format_output(&result)
 ---
 impl FuzzablePointImpl<> of snforge_std::fuzzable::Fuzzable<Point<>> {
+    #[feature("deprecated-fuzzable-blank")]
     fn blank() -> Point<> {
         Point {
             x: snforge_std::fuzzable::Fuzzable::<u64>::blank(),

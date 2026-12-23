@@ -11,6 +11,7 @@ impl FuzzableMultiFieldImpl<
     +snforge_std::fuzzable::Fuzzable<A>,
     +core::fmt::Debug<A>,
 > of snforge_std::fuzzable::Fuzzable<MultiField<T, _, A>> {
+    #[feature("deprecated-fuzzable-blank")]
     fn blank() -> MultiField<T, _, A> {
         MultiField {
             t: snforge_std::fuzzable::Fuzzable::<T>::blank(),

@@ -5,6 +5,7 @@ expression: format_output(&result)
 impl FuzzableBoundedImpl<
     T, +snforge_std::fuzzable::Fuzzable<T>, +core::fmt::Debug<T>, +core::clone::Clone<T>, +Drop<T>,
 > of snforge_std::fuzzable::Fuzzable<Bounded<T, _, _>> {
+    #[feature("deprecated-fuzzable-blank")]
     fn blank() -> Bounded<T, _, _> {
         Bounded::Value(snforge_std::fuzzable::Fuzzable::<T>::blank())
     }

@@ -5,6 +5,7 @@ expression: format_output(&result)
 impl FuzzableWithConstImpl<
     T, +snforge_std::fuzzable::Fuzzable<T>, +core::fmt::Debug<T>, const X: u8,
 > of snforge_std::fuzzable::Fuzzable<WithConst<T, X>> {
+    #[feature("deprecated-fuzzable-blank")]
     fn blank() -> WithConst<T, X> {
         WithConst::Value(snforge_std::fuzzable::Fuzzable::<T>::blank())
     }

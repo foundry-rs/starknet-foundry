@@ -5,6 +5,7 @@ expression: format_output(&result)
 impl FuzzableMaybeImpl<
     T, +snforge_std::fuzzable::Fuzzable<T>, +core::fmt::Debug<T>, +core::clone::Clone<T>,
 > of snforge_std::fuzzable::Fuzzable<Maybe<T, _>> {
+    #[feature("deprecated-fuzzable-blank")]
     fn blank() -> Maybe<T, _> {
         Maybe::Nothing
     }

@@ -10,6 +10,7 @@ impl FuzzablePairImpl<
     +snforge_std::fuzzable::Fuzzable<U>,
     +core::fmt::Debug<U>,
 > of snforge_std::fuzzable::Fuzzable<Pair<T, U>> {
+    #[feature("deprecated-fuzzable-blank")]
     fn blank() -> Pair<T, U> {
         Pair {
             first: snforge_std::fuzzable::Fuzzable::<T>::blank(),

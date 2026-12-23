@@ -3,6 +3,7 @@ source: tests/integration/fuzzable.rs
 expression: format_output(&result)
 ---
 impl FuzzableColorImpl<> of snforge_std::fuzzable::Fuzzable<Color<>> {
+    #[feature("deprecated-fuzzable-blank")]
     fn blank() -> Color<> {
         Color::Red(snforge_std::fuzzable::Fuzzable::<u8>::blank())
     }

@@ -3,6 +3,7 @@ source: tests/integration/fuzzable.rs
 expression: format_output(&result)
 ---
 impl FuzzableDirectionImpl<> of snforge_std::fuzzable::Fuzzable<Direction<>> {
+    #[feature("deprecated-fuzzable-blank")]
     fn blank() -> Direction<> {
         Direction::North
     }
