@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Fixed
 
-- Tracing an L1 handler called with calldata that does not match its ABI no longer panics. The calldata is shown as raw felts instead.
+- Debugging trace no longer panics when calldata or a call result can't be decoded against the ABI and it's shown as raw felts instead.
 
 ### Cast
 
