@@ -8,7 +8,7 @@ use blockifier::execution::call_info::OrderedEvent;
 use cheatnet::runtime_extensions::outer_call_runtime_extension::rpc::CallSuccess;
 use cheatnet::trace_data::{CallTrace, CallTraceNode, TraceDataCallFailure};
 use data_transformer::{
-    ReverseTransformError, ReverseTransformEventError, reverse_transform_entry_point_input,
+    ReverseTransformEventError, reverse_transform_entry_point_input,
     reverse_transform_entry_point_output, reverse_transform_event,
 };
 use starknet_api::contract_class::EntryPointType;
@@ -123,17 +123,13 @@ impl<'a> Collector<'a> {
     fn collect_transformed_calldata(&self, abi: &[AbiEntry]) -> TransformedCalldata {
         let calldata = &self.call_trace.entry_point.calldata.0;
         let selector = &self.call_trace.entry_point.entry_point_selector.0;
-        let transformed = match reverse_transform_entry_point_input(
+        let transformed = reverse_transform_entry_point_input(
             calldata,
             abi,
             selector,
             self.abi_entry_point_type(),
-        ) {
-            Ok(s) => s,
-            Err(ReverseTransformError::FunctionNotFound(_)) => format_raw_felts(calldata),
-            // TODO(#4616): Handle invalid L1 handler calldata without panicking.
-            Err(e) => panic!("Failed to decode calldata: {e}"),
-        };
+        )
+        .unwrap_or_else(|_| format_raw_felts(calldata));
         TransformedCalldata(transformed)
     }
 
@@ -141,16 +137,13 @@ impl<'a> Collector<'a> {
         let selector = &self.call_trace.entry_point.entry_point_selector.0;
         TransformedCallResult(match &self.call_trace.result {
             Ok(CallSuccess { ret_data }) => {
-                let ret_data_str = match reverse_transform_entry_point_output(
+                let ret_data_str = reverse_transform_entry_point_output(
                     ret_data,
                     abi,
                     selector,
                     self.abi_entry_point_type(),
-                ) {
-                    Ok(s) => s,
-                    Err(ReverseTransformError::FunctionNotFound(_)) => format_raw_felts(ret_data),
-                    Err(e) => panic!("Failed to decode call result: {e}"),
-                };
+                )
+                .unwrap_or_else(|_| format_raw_felts(ret_data));
                 format_result_message("success", &ret_data_str)
             }
             Err(failure) => match failure {
@@ -209,12 +202,18 @@ fn format_forked_contract_name(class_hash: &ClassHash) -> ContractName {
     ContractName(format!("forked contract (class hash: {:#x})", class_hash.0))
 }
 
+/// Formats felts that could not be decoded, marked as `raw` to distinguish them from decoded ones.
 fn format_raw_felts(felts: &[Felt]) -> String {
-    felts
+    if felts.is_empty() {
+        return String::new();
+    }
+
+    let felts = felts
         .iter()
         .map(|felt| format!("{felt:#x}"))
         .collect::<Vec<_>>()
-        .join(", ")
+        .join(", ");
+    format!("raw [{felts}]")
 }
 
 fn collect_event(event: &OrderedEvent, abi: &[AbiEntry]) -> Event {
@@ -247,7 +246,8 @@ mod tests {
     use starknet_api::transaction::fields::Calldata;
     use starknet_api::transaction::{EventContent, EventData, EventKey};
     use starknet_rust::core::types::contract::{
-        AbiEntry, AbiEvent, AbiEventEnum, EventField, EventFieldKind, TypedAbiEvent,
+        AbiEntry, AbiEnum, AbiEvent, AbiEventEnum, AbiFunction, AbiNamedMember, AbiOutput,
+        EventField, EventFieldKind, StateMutability, TypedAbiEvent,
     };
     use starknet_rust::core::utils::get_selector_from_name;
     use starknet_types_core::felt::Felt;
@@ -373,7 +373,71 @@ mod tests {
         let collector = Collector::new(&trace, &context);
 
         let result = collector.collect_transformed_calldata(&[]);
-        assert_eq!(result.0, "0x1, 0x2a, 0xff");
+        assert_eq!(result.0, "raw [0x1, 0x2a, 0xff]");
+    }
+
+    #[test]
+    fn collect_transformed_calldata_renders_hex_when_l1_handler_calldata_is_invalid() {
+        let class_hash = ClassHash::default();
+        let selector = EntryPointSelector(selector("receive_message"));
+        let felt_param = |name: &str| AbiNamedMember {
+            name: name.to_string(),
+            r#type: "core::felt252".to_string(),
+        };
+        let abi = vec![AbiEntry::L1Handler(AbiFunction {
+            name: "receive_message".to_string(),
+            inputs: vec![felt_param("from_address"), felt_param("value")],
+            outputs: vec![],
+            state_mutability: StateMutability::External,
+        })];
+
+        let mut trace = make_call_trace(class_hash, selector);
+        trace.entry_point.entry_point_type = EntryPointType::L1Handler;
+        // `value` is missing, so the calldata cannot be decoded against the ABI.
+        trace.entry_point.calldata = Calldata(Arc::new(vec![Felt::from_hex_unchecked("0x123")]));
+        let context = make_context(class_hash, abi.clone());
+        let collector = Collector::new(&trace, &context);
+
+        let result = collector.collect_transformed_calldata(&abi);
+        assert_eq!(result.0, "raw [0x123]");
+    }
+
+    #[test]
+    fn collect_transformed_calldata_and_result_render_hex_when_type_is_unsupported() {
+        let class_hash = ClassHash::default();
+        let selector = EntryPointSelector(selector("set_value"));
+        let option_type = "core::option::Option::<core::felt252>";
+        let member = |name: &str, r#type: &str| AbiNamedMember {
+            name: name.to_string(),
+            r#type: r#type.to_string(),
+        };
+        let abi = vec![
+            AbiEntry::Enum(AbiEnum {
+                name: option_type.to_string(),
+                variants: vec![member("Some", "core::felt252"), member("None", "()")],
+            }),
+            AbiEntry::Function(AbiFunction {
+                name: "set_value".to_string(),
+                inputs: vec![member("value", option_type)],
+                outputs: vec![AbiOutput {
+                    r#type: option_type.to_string(),
+                }],
+                state_mutability: StateMutability::External,
+            }),
+        ];
+
+        let mut trace = make_call_trace(class_hash, selector);
+        // `Option::Some(0x2a)` matches the ABI, but decoding `Option` is not supported.
+        let felts = vec![Felt::ZERO, Felt::from(0x2a)];
+        trace.entry_point.calldata = Calldata(Arc::new(felts.clone()));
+        trace.result = Ok(CallSuccess { ret_data: felts });
+        let context = make_context(class_hash, abi.clone());
+        let collector = Collector::new(&trace, &context);
+
+        let calldata = collector.collect_transformed_calldata(&abi);
+        assert_eq!(calldata.0, "raw [0x0, 0x2a]");
+        let result = collector.collect_transformed_call_result(&abi);
+        assert_eq!(result.0, "success: raw [0x0, 0x2a]");
     }
 
     #[test]
@@ -407,7 +471,7 @@ mod tests {
         let collector = Collector::new(&trace, &context);
 
         let result = collector.collect_transformed_call_result(&[]);
-        assert_eq!(result.0, "success: 0x1, 0x2a, 0xff");
+        assert_eq!(result.0, "success: raw [0x1, 0x2a, 0xff]");
     }
 
     #[test]
