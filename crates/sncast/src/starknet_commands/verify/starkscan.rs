@@ -19,6 +19,10 @@ mod bridge;
 pub use bridge::PreparedPackage;
 use bridge::{Selection, policy_for_scarb};
 
+fn scarb_executable() -> Result<PathBuf> {
+    executable("scarb")
+}
+
 fn executable(name: &str) -> Result<PathBuf> {
     executable_in_paths(
         name,
@@ -122,7 +126,7 @@ pub async fn prepare(
             module: contract.module_path,
             class_hash: class_hash.to_fixed_hex_string(),
             policy: policy.to_owned(),
-            scarb: executable("scarb")?,
+            scarb: scarb_executable()?,
         },
     )
     .await
@@ -130,9 +134,11 @@ pub async fn prepare(
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::executable_in_paths;
+    use super::{executable_in_paths, scarb_executable};
     use std::fs;
     use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::path::PathBuf;
+    use std::process::Command;
 
     #[test]
     fn tool_manager_symlink_keeps_its_invocation_name() {
@@ -154,5 +160,63 @@ mod tests {
         fs::write(dir.path().join("scarb"), "not executable").unwrap();
         fs::set_permissions(dir.path().join("scarb"), fs::Permissions::from_mode(0o600)).unwrap();
         assert!(executable_in_paths("scarb", std::iter::once(dir.path().to_owned())).is_err());
+    }
+
+    #[test]
+    fn scarb_override_is_used_for_packaging() {
+        const TEST_NAME: &str =
+            "starknet_commands::verify::starkscan::tests::scarb_override_is_used_for_packaging";
+        const EXPECTED: &str = "SNCAST_TEST_SCARB_OVERRIDE_EXPECTED";
+        if let Some(expected) = std::env::var_os(EXPECTED) {
+            assert_eq!(scarb_executable().unwrap(), PathBuf::from(expected));
+            return;
+        }
+
+        let directory = tempfile::tempdir().unwrap();
+        let chosen = directory.path().join("chosen");
+        let fallback = directory.path().join("fallback");
+        fs::create_dir(&chosen).unwrap();
+        fs::create_dir(&fallback).unwrap();
+        for executable in [chosen.join("tool-manager"), fallback.join("scarb")] {
+            fs::write(&executable, "#!/bin/sh\nexit 0\n").unwrap();
+            fs::set_permissions(executable, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let selected = chosen.join("scarb-override");
+        symlink("tool-manager", &selected).unwrap();
+        let paths = std::env::join_paths([&chosen, &fallback]).unwrap();
+        for (override_value, expected) in [
+            (Some(selected.clone()), selected.clone()),
+            (
+                Some(PathBuf::from("chosen/scarb-override")),
+                selected.clone(),
+            ),
+            (Some(PathBuf::from("scarb-override")), selected.clone()),
+            (None, fallback.join("scarb")),
+        ] {
+            // Each child exercises the actual packaging selector without
+            // mutating the test runner's shared environment or running Scarb.
+            let mut child = Command::new(std::env::current_exe().unwrap());
+            child
+                .args(["--exact", TEST_NAME, "--nocapture"])
+                .current_dir(directory.path())
+                .env("PATH", &paths)
+                .env(EXPECTED, expected);
+            if let Some(value) = override_value {
+                child.env("SCARB", value);
+            } else {
+                child.env_remove("SCARB");
+            }
+            let output = child.output().unwrap();
+            assert!(
+                output.status.success(),
+                "packaging compiler selection failed:\n{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(
+                String::from_utf8_lossy(&output.stdout).contains("running 1 test"),
+                "the exact child regression was not selected"
+            );
+        }
     }
 }
