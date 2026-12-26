@@ -1,6 +1,8 @@
 use anyhow::{Result, anyhow, ensure};
 use camino::Utf8PathBuf;
-use scarb_api::{artifacts::deserialized::artifacts_for_package, target_dir_for_workspace};
+use scarb_api::{
+    ScarbCommand, artifacts::deserialized::artifacts_for_package, target_dir_for_workspace,
+};
 use sncast::Network;
 use sncast::helpers::scarb_utils::{
     get_package_metadata, get_scarb_manifest_for, get_scarb_metadata,
@@ -20,7 +22,11 @@ pub use bridge::PreparedPackage;
 use bridge::{Selection, policy_for_scarb};
 
 fn scarb_executable() -> Result<PathBuf> {
-    executable("scarb")
+    let command = ScarbCommand::new().command();
+    executable_in_paths(
+        Path::new(command.get_program()),
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
+    )
 }
 
 fn executable(name: &str) -> Result<PathBuf> {
@@ -30,9 +36,18 @@ fn executable(name: &str) -> Result<PathBuf> {
     )
 }
 
-fn executable_in_paths(name: &str, paths: impl Iterator<Item = PathBuf>) -> Result<PathBuf> {
+fn executable_in_paths(
+    name: impl AsRef<Path>,
+    paths: impl Iterator<Item = PathBuf>,
+) -> Result<PathBuf> {
+    let name = name.as_ref();
+    ensure!(!name.as_os_str().is_empty(), "Executable path is empty");
     let current = std::env::current_dir()?;
-    for directory in paths {
+    let explicit_path = name.is_absolute() || name.components().count() > 1;
+    let directories = std::iter::once(PathBuf::new())
+        .filter(|_| explicit_path)
+        .chain(paths.filter(|_| !explicit_path));
+    for directory in directories {
         let candidate = current.join(directory).join(name);
         if !candidate.is_file() {
             continue;
@@ -48,7 +63,10 @@ fn executable_in_paths(name: &str, paths: impl Iterator<Item = PathBuf>) -> Resu
         // argv[0]. Resolving the final symlink changes the tool being invoked.
         return Ok(candidate);
     }
-    Err(anyhow!("Install {name} and make it available on PATH"))
+    Err(anyhow!(
+        "Install {} and make it available on PATH",
+        name.display()
+    ))
 }
 
 pub async fn prepare(
