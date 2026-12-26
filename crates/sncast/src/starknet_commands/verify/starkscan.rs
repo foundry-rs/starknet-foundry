@@ -1,8 +1,9 @@
-use anyhow::{Result, anyhow, ensure};
+use anyhow::{Result, anyhow, bail, ensure};
 use camino::Utf8PathBuf;
 use scarb_api::{
     ScarbCommand, artifacts::deserialized::artifacts_for_package, target_dir_for_workspace,
 };
+use scarb_metadata::PackageMetadata;
 use sncast::Network;
 use sncast::helpers::scarb_utils::{
     get_package_metadata, get_scarb_manifest_for, get_scarb_metadata,
@@ -69,12 +70,59 @@ fn executable_in_paths(
     ))
 }
 
+/// Keep artifact loading on one explicitly declared target, including the
+/// legacy build/load step shared by verify and declare-before-verification.
+pub fn package_for_target(
+    package: &PackageMetadata,
+    target_name: Option<&str>,
+) -> Result<PackageMetadata> {
+    let names: Vec<_> = package
+        .targets
+        .iter()
+        .filter(|target| target.kind == "starknet-contract")
+        .map(|target| target.name.as_str())
+        .collect();
+    let selected: &str = match (target_name, names.as_slice()) {
+        (Some(name), _) => {
+            ensure!(
+                names.contains(&name),
+                "No Starknet target named '{name}' in package '{}'; available targets: {}",
+                package.name,
+                names.join(", ")
+            );
+            ensure!(
+                names.iter().filter(|candidate| **candidate == name).count() == 1,
+                "Starknet target name '{name}' is not unique in package '{}'",
+                package.name
+            );
+            name
+        }
+        (None, [name]) => name,
+        (None, []) => bail!(
+            "Package '{}' declares no Starknet contract target",
+            package.name
+        ),
+        (None, _) => bail!(
+            "Package '{}' declares multiple Starknet targets ({}); select one with --target-name",
+            package.name,
+            names.join(", ")
+        ),
+    };
+    let mut selected_package = package.clone();
+    selected_package
+        .targets
+        .retain(|target| target.kind != "starknet-contract" || target.name == selected);
+    Ok(selected_package)
+}
+
+#[expect(clippy::too_many_arguments)]
 pub async fn prepare(
     network: Network,
     workspace_dir: Utf8PathBuf,
     identifier: ContractIdentifier,
     contract_name: &str,
     package_name: Option<String>,
+    target_name: Option<&str>,
     profile: &str,
     provider: &JsonRpcClient<HttpTransport>,
 ) -> Result<PreparedPackage> {
@@ -89,6 +137,7 @@ pub async fn prepare(
     let manifest = get_scarb_manifest_for(&workspace_dir)?;
     let metadata = get_scarb_metadata(&manifest)?;
     let package = get_package_metadata(&manifest, &package_name)?;
+    let package = package_for_target(&package, target_name)?;
     let policy = policy_for_scarb(&metadata.app_version_info.version.to_string())?;
     let target_dir = target_dir_for_workspace(&metadata).join(profile);
     let selector = contract_name.strip_prefix("::").unwrap_or(contract_name);

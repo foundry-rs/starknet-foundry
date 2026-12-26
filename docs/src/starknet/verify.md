@@ -50,6 +50,15 @@ supported compiler policy, including Scarb 2.22.0 / Sierra 1.10.0. Unknown
 compiler versions fail locally. Hosted verification currently supports Mainnet
 only; selecting Sepolia or Devnet fails before any Starkscan submission.
 
+If the selected package declares multiple `[[target.starknet-contract]]`
+targets, add `--target-name <name>` to select one explicitly. The target must
+belong to that package. Contract matching and packaging use only that target's
+artifact index, while the normal package build is retained. Use the full
+`--contract-name` module path for ambiguity within the target. The same selector
+is available with `declare --verifier starkscan`; it selects the declaration
+artifact and the subsequent verification together. It does not select a
+different package or silently merge artifacts from different targets.
+
 You confirm the files in the prepared archive, not a second scan of a changing
 workspace. Submission is asynchronous and does not mean a class is verified.
 Use the printed `starkscan --chain SN_MAIN verify status <job-id>` command to

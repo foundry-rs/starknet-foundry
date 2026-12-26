@@ -29,6 +29,7 @@ Required.
 The verification provider to use for the verification. Possible values are:
 * `starkloupe`
 * `voyager`
+* `starkscan`
 
 ## `--network <NETWORK>`
 Optional.
@@ -48,6 +49,15 @@ Optional.
 Name of the package that should be used.
 
 If supplied, a contract from this package will be used. Required if more than one package exists in a workspace.
+
+## `--target-name <TARGET_NAME>`
+Optional. Applies only to `--verifier starkscan`.
+
+Select a declared `[[target.starknet-contract]]` by its name. Required when
+the selected package declares more than one Starknet target. With one target,
+that target is used. Unknown names and ambiguous omitted targets fail locally.
+Contract matching remains scoped to the selected package and target; use the
+full `--contract-name` module path if contract names are ambiguous there.
 
 ## `--confirm-verification`
 Optional.

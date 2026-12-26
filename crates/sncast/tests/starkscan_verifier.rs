@@ -22,6 +22,22 @@ fn project() -> tempfile::TempDir {
     directory
 }
 
+fn multi_target_project() -> tempfile::TempDir {
+    let directory = project();
+    let manifest = directory.path().join("Scarb.toml");
+    let content = fs::read_to_string(&manifest).unwrap();
+    assert_eq!(content.matches("[[target.starknet-contract]]").count(), 1);
+    fs::write(
+        manifest,
+        content.replace(
+            "[[target.starknet-contract]]",
+            "[[target.starknet-contract]]\nname = \"first\"\n\n[[target.starknet-contract]]\nname = \"selected\"",
+        ),
+    )
+    .unwrap();
+    directory
+}
+
 fn install_fake_client(directory: &Path) {
     let encoder = GzEncoder::new(
         File::create(directory.join("bundle.tar.gz")).unwrap(),
@@ -47,16 +63,30 @@ printf '%s\n' "$@" >> "$base/arguments"
 action=''
 out=''
 archive=''
+selected_target=''
+selected_artifact=''
+selected_module=''
+selected_package=''
 while [ "$#" -gt 0 ]; do
  case "$1" in
   prepare|submit) action="$1"; shift ;;
   --output) out="$2"; shift 2 ;;
   --archive) archive="$2"; shift 2 ;;
+  --target-name) selected_target="$2"; shift 2 ;;
+  --artifact-id) selected_artifact="$2"; shift 2 ;;
+  --module-path) selected_module="$2"; shift 2 ;;
+  --package) selected_package="$2"; shift 2 ;;
   *) shift ;;
  esac
 done
 if [ "$action" = prepare ]; then
  [ -z "${STARKSCAN_API_KEY:-}" ] || exit 90
+ if [ -n "${SNCAST_TEST_EXPECTED_TARGET:-}" ]; then
+  [ "$selected_target" = "$SNCAST_TEST_EXPECTED_TARGET" ] || exit 93
+  [ "$selected_artifact" = "$SNCAST_TEST_EXPECTED_ARTIFACT" ] || exit 94
+  [ "$selected_module" = "$SNCAST_TEST_EXPECTED_MODULE" ] || exit 95
+  [ "$selected_package" = 'map' ] || exit 96
+ fi
  cp "$base/bundle.tar.gz" "$archive"
  printf '{}' > "$out"
  printf '{"ok":true,"data":{"packageWritten":true,"archiveWritten":true}}'
@@ -97,6 +127,165 @@ fn client_path(directory: &Path) -> std::ffi::OsString {
         )),
     )
     .unwrap()
+}
+
+#[test_case("first")]
+#[test_case("selected")]
+#[tokio::test]
+async fn multi_target_uses_the_explicit_target_index(target_name: &str) {
+    let project = multi_target_project();
+    // Build a real two-target project with the pinned Scarb. Expected artifact
+    // identity comes from that target's generated index, never a fake record.
+    scarb_api::ScarbCommand::new_with_stdio()
+        .current_dir(project.path())
+        .args(["--profile", "release", "build"])
+        .run()
+        .unwrap();
+    let index: serde_json::Value = serde_json::from_slice(
+        &fs::read(project.path().join(format!(
+            "target/release/{target_name}.starknet_artifacts.json"
+        )))
+        .unwrap(),
+    )
+    .unwrap();
+    let selected: Vec<_> = index["contracts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|contract| {
+            contract["package_name"] == "map" && contract["module_path"] == "map::Map"
+        })
+        .collect();
+    assert_eq!(selected.len(), 1);
+    let artifact_id = selected[0]["id"].as_str().unwrap();
+    let client = tempfile::tempdir().unwrap();
+    install_fake_client(client.path());
+    let rpc = rpc("0x534e5f4d41494e").await;
+    let uri = rpc.uri();
+    let output = Command::new(env!("CARGO_BIN_EXE_sncast"))
+        .args([
+            "--scarb-profile",
+            "release",
+            "verify",
+            "--class-hash",
+            "0x1",
+            "--contract-name",
+            "map::Map",
+            "--target-name",
+            target_name,
+            "--verifier",
+            "starkscan",
+            "--url",
+            &uri,
+            "--confirm-verification",
+        ])
+        .env("PATH", client_path(client.path()))
+        .env("STARKSCAN_API_KEY", "test-only-not-a-credential")
+        .env("SNCAST_TEST_EXPECTED_TARGET", target_name)
+        .env("SNCAST_TEST_EXPECTED_ARTIFACT", artifact_id)
+        .env("SNCAST_TEST_EXPECTED_MODULE", "map::Map")
+        .current_dir(project.path())
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let arguments = fs::read_to_string(client.path().join("arguments")).unwrap();
+    assert!(arguments.contains(&format!("--target-name\n{target_name}\n")));
+    assert!(arguments.contains(&format!("--artifact-id\n{artifact_id}\n")));
+    assert!(arguments.contains("--module-path\nmap::Map\n"));
+    assert!(!arguments.contains("test-only-not-a-credential"));
+}
+
+#[test_case(None, "select one with --target-name"; "ambiguous")]
+#[test_case(Some("missing"), "No Starknet target named 'missing'"; "unknown")]
+#[tokio::test]
+async fn invalid_target_is_rejected_before_build_or_client(
+    target_name: Option<&str>,
+    expected_error: &str,
+) {
+    let project = multi_target_project();
+    let client = tempfile::tempdir().unwrap();
+    install_fake_client(client.path());
+    let rpc = rpc("0x534e5f4d41494e").await;
+    let uri = rpc.uri();
+    let mut args = vec![
+        "--scarb-profile",
+        "release",
+        "verify",
+        "--class-hash",
+        "0x1",
+        "--contract-name",
+        "map::Map",
+        "--verifier",
+        "starkscan",
+        "--url",
+        &uri,
+        "--confirm-verification",
+    ];
+    if let Some(target_name) = target_name {
+        args.extend(["--target-name", target_name]);
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_sncast"))
+        .args(args)
+        .env("PATH", client_path(client.path()))
+        .current_dir(project.path())
+        .output()
+        .await
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains(expected_error));
+    assert!(!client.path().join("arguments").exists());
+    for target in ["first", "selected"] {
+        assert!(
+            !project
+                .path()
+                .join(format!("target/release/{target}.starknet_artifacts.json"))
+                .exists()
+        );
+    }
+    assert!(rpc.received_requests().await.unwrap().is_empty());
+}
+
+#[test_case("verify", "voyager")]
+#[test_case("verify", "starkloupe")]
+#[test_case("declare", "voyager")]
+#[test_case("declare", "starkloupe")]
+#[tokio::test]
+async fn target_name_is_rejected_for_other_verifiers(command: &str, verifier: &str) {
+    let project = project();
+    let rpc = rpc("0x534e5f4d41494e").await;
+    let uri = rpc.uri();
+    let mut args = vec![
+        command,
+        "--contract-name",
+        "Map",
+        "--verifier",
+        verifier,
+        "--target-name",
+        "map",
+        "--url",
+        &uri,
+        "--confirm-verification",
+    ];
+    if command == "verify" {
+        args.extend(["--class-hash", "0x1"]);
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_sncast"))
+        .args(args)
+        .current_dir(project.path())
+        .output()
+        .await
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("--target-name applies only to the Starkscan verifier")
+    );
+    assert!(rpc.received_requests().await.unwrap().is_empty());
 }
 
 #[test_case(false, "Map")]

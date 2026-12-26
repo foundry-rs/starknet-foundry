@@ -82,6 +82,19 @@ pub struct VerifyCommonArgs {
     /// Publish matching source on Starkscan after exact verification (Starkscan only)
     #[arg(long, default_value = "false", requires = "verifier")]
     pub publish_source: bool,
+
+    /// Declared Starknet target to verify (Starkscan only; required if ambiguous)
+    #[arg(long, requires = "verifier")]
+    pub target_name: Option<String>,
+}
+
+impl VerifyCommonArgs {
+    pub fn validate_target_name(&self) -> Result<()> {
+        if self.target_name.is_some() && !matches!(self.verifier, Verifier::Starkscan) {
+            bail!("--target-name applies only to the Starkscan verifier");
+        }
+        Ok(())
+    }
 }
 
 impl ContractIdentifierArgs {
@@ -211,8 +224,14 @@ pub async fn verify(args: Verify, config: CastConfig, ui: &UI) -> Result<ExitCod
         package: scarb_package,
     } = args;
 
+    common.validate_target_name()?;
     let manifest_path = assert_manifest_path_exists()?;
     let package = get_package_metadata(&manifest_path, &scarb_package)?;
+    let package = if matches!(common.verifier, Verifier::Starkscan) {
+        starkscan::package_for_target(&package, common.target_name.as_deref())?
+    } else {
+        package
+    };
 
     let provider = rpc.get_provider(&config, ui).await?;
 
@@ -265,6 +284,7 @@ pub async fn verify_contract(
     build_profile: &str,
     ui: &UI,
 ) -> Result<VerifyResponse> {
+    common.validate_target_name()?;
     if common.publish_source && !matches!(common.verifier, Verifier::Starkscan) {
         bail!("--publish-source applies only to the Starkscan verifier");
     }
@@ -285,6 +305,7 @@ pub async fn verify_contract(
                 contract_identifier,
                 &contract_name,
                 scarb_package,
+                common.target_name.as_deref(),
                 build_profile,
                 provider,
             )
@@ -371,6 +392,50 @@ mod tests {
     use url::Url;
     use wiremock::matchers::{body_partial_json, method};
     use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    #[test]
+    fn target_name_is_shared_by_verify_and_declare_verification() {
+        use crate::{Cli, Commands};
+        use clap::Parser;
+
+        let args = [
+            "--contract-name",
+            "map::Map",
+            "--verifier",
+            "starkscan",
+            "--target-name",
+            "selected",
+        ];
+        let verify = Cli::try_parse_from(
+            ["sncast", "verify", "--class-hash", "0x1"]
+                .into_iter()
+                .chain(args),
+        )
+        .unwrap();
+        let Commands::Verify(verify) = verify.command else {
+            panic!("verify command expected")
+        };
+        assert_eq!(verify.common.target_name.as_deref(), Some("selected"));
+        let declare = Cli::try_parse_from(["sncast", "declare"].into_iter().chain(args)).unwrap();
+        let Commands::Declare(declare) = declare.command else {
+            panic!("declare command expected")
+        };
+        assert_eq!(
+            declare.verify.unwrap().target_name.as_deref(),
+            Some("selected")
+        );
+        assert!(
+            Cli::try_parse_from([
+                "sncast",
+                "declare",
+                "--contract-name",
+                "Map",
+                "--target-name",
+                "selected",
+            ])
+            .is_err()
+        );
+    }
 
     fn package_metadata_for_test_contract(contract_dir: &str) -> PackageMetadata {
         let manifest_path = Utf8PathBuf::from(format!(
