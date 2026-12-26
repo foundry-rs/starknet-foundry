@@ -153,9 +153,17 @@ async fn bounded_output(
         .kill_on_drop(true)
         .spawn()
         .context("Start Starkscan CLI")?;
+    bounded_child_output(&mut child, limit, timeout_message).await
+}
+
+async fn bounded_child_output(
+    child: &mut Child,
+    limit: Duration,
+    timeout_message: &'static str,
+) -> Result<std::process::Output> {
     let streams = child.stdout.take().zip(child.stderr.take());
     let Some((stdout, stderr)) = streams else {
-        stop_owned_child(&mut child).await?;
+        stop_owned_child(child).await?;
         bail!("Starkscan CLI output pipes are unavailable");
     };
     let captured = tokio::time::timeout(limit, async {
@@ -178,7 +186,7 @@ async fn bounded_output(
     };
     // try_join/timeout dropped both readers before cleanup: no detached reader
     // task or unbounded partial output survives a failure.
-    if let Err(cleanup) = stop_owned_child(&mut child).await {
+    if let Err(cleanup) = stop_owned_child(child).await {
         return Err(error.context(format!(
             "Owned CLI cleanup could not be proved: {cleanup:#}"
         )));
@@ -421,16 +429,55 @@ mod tests {
     use test_case::test_case;
 
     #[cfg(unix)]
-    fn assert_writer_reaped(directory: &Path) {
-        let pid = std::fs::read_to_string(directory.join("pid")).unwrap();
-        let pid: u32 = pid.trim().parse().unwrap();
-        let output = std::process::Command::new("/bin/ps")
-            .args(["-p", &pid.to_string(), "-o", "pid="])
-            .output()
+    async fn ready_writer(directory: &Path, cli: &Path) -> Child {
+        let mut child = Command::new(cli)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
             .unwrap();
-        assert_eq!(output.status.code(), Some(1));
-        assert!(output.stderr.is_empty());
-        assert!(output.stdout.is_empty(), "owned writer PID {pid} survived");
+        let expected_pid = child.id().expect("new writer has an owned PID");
+        let ready = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                match std::fs::read_to_string(directory.join("pid")) {
+                    Ok(pid) if !pid.trim().is_empty() => {
+                        let pid: u32 = pid.trim().parse()?;
+                        ensure!(pid == expected_pid, "writer-ready PID mismatch");
+                        ensure!(child.try_wait()?.is_none(), "writer exited before capture");
+                        return Ok::<_, anyhow::Error>(());
+                    }
+                    Ok(_) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error.into()),
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+        if !matches!(&ready, Ok(Ok(()))) {
+            stop_owned_child(&mut child).await.unwrap();
+            panic!("owned writer did not become ready within 2 seconds: {ready:?}");
+        }
+        assert_eq!(child.id(), Some(expected_pid));
+        assert!(child.try_wait().unwrap().is_none());
+        child
+    }
+
+    #[cfg(unix)]
+    async fn assert_owned_child_reaped(child: &mut Child) {
+        // Observe before try_wait: the capture itself must have reaped the child,
+        // rather than this assertion being the first successful wait.
+        let id_before_observation = child.id();
+        let status = child.try_wait();
+        if id_before_observation.is_some() || !matches!(&status, Ok(Some(_))) {
+            stop_owned_child(child).await.unwrap();
+        }
+        assert!(
+            id_before_observation.is_none(),
+            "owned writer was not reaped"
+        );
+        assert!(matches!(status, Ok(Some(_))));
     }
 
     #[cfg(unix)]
@@ -478,7 +525,28 @@ exec sleep 5
         };
         assert!(format!("{error:#}").contains("output exceeded the supported limit"));
         assert!(started.elapsed() < Duration::from_secs(4));
-        assert_writer_reaped(fixture.path());
+    }
+
+    #[cfg(unix)]
+    #[test_case(false; "stdout")]
+    #[test_case(true; "stderr")]
+    #[tokio::test]
+    async fn output_limit_reaps_the_live_owned_handle(stderr: bool) {
+        let fixture = tempfile::tempdir().unwrap();
+        let cli = bounded_writer_cli(fixture.path(), stderr);
+        let mut child = ready_writer(fixture.path(), &cli).await;
+        let started = std::time::Instant::now();
+        let error = bounded_child_output(
+            &mut child,
+            Duration::from_secs(10),
+            "controlled writer timeout",
+        )
+        .await
+        .err()
+        .expect("finite writer must exceed its output limit");
+        assert!(format!("{error:#}").contains("output exceeded the supported limit"));
+        assert!(started.elapsed() < Duration::from_secs(4));
+        assert_owned_child_reaped(&mut child).await;
     }
 
     #[cfg(unix)]
@@ -524,15 +592,13 @@ exec sleep 5
         )
         .unwrap();
         std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let error = bounded_output(
-            &mut Command::new(cli),
-            Duration::from_millis(200),
-            "controlled timeout",
-        )
-        .await
-        .unwrap_err();
+        let mut child = ready_writer(fixture.path(), &cli).await;
+        let error =
+            bounded_child_output(&mut child, Duration::from_millis(200), "controlled timeout")
+                .await
+                .unwrap_err();
         assert!(error.to_string().contains("controlled timeout"));
-        assert_writer_reaped(fixture.path());
+        assert_owned_child_reaped(&mut child).await;
     }
 
     #[test]
@@ -799,7 +865,6 @@ fi
                 calls.lines().filter(|action| *action == "submit").count(),
                 1
             );
-            assert_writer_reaped(fixture.path());
             std::fs::remove_dir_all(private).unwrap();
         }
     }
