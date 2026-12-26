@@ -191,8 +191,9 @@ mod tests {
         }
 
         let directory = tempfile::tempdir().unwrap();
-        let chosen = directory.path().join("chosen");
-        let fallback = directory.path().join("fallback");
+        let root = directory.path().canonicalize().unwrap();
+        let chosen = root.join("chosen");
+        let fallback = root.join("fallback");
         fs::create_dir(&chosen).unwrap();
         fs::create_dir(&fallback).unwrap();
         for executable in [chosen.join("tool-manager"), fallback.join("scarb")] {
@@ -216,7 +217,7 @@ mod tests {
             let mut child = Command::new(std::env::current_exe().unwrap());
             child
                 .args(["--exact", TEST_NAME, "--nocapture"])
-                .current_dir(directory.path())
+                .current_dir(&root)
                 .env("PATH", &paths)
                 .env(EXPECTED, expected);
             if let Some(value) = override_value {
