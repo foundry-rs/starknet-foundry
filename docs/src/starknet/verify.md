@@ -71,6 +71,8 @@ If submission fails after a job may have been created, `sncast` preserves the
 private prepared files and prints their directory and retry key. Check the job
 state first when the job ID is known. If the creation response was lost and
 no job ID is available, replay the identical package with the same retry key.
+Local client output is limited to 4 MiB per stream; an output-limit or timeout
+failure has these same recovery requirements and never triggers an automatic retry.
 Preserve `--publish-source` when the original request included it; changing
 that choice changes the request. Do not create a second job to probe it.
 See the [verification guide](https://starkscan.co/docs/api/contract-verification)

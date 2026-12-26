@@ -13,12 +13,15 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 use tempfile::TempDir;
-use tokio::process::Command;
+use tokio::io::{AsyncRead, AsyncReadExt};
+use tokio::process::{Child, Command};
 
 const API_URL: &str = "https://api.starkscan.co";
 const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_EXPANDED_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_PATHS: usize = 10_000;
+const MAX_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
+const CHILD_CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct Selection {
     pub source: PathBuf,
@@ -99,6 +102,90 @@ fn safe_cli_error(bytes: &[u8], api_key: Option<&str>) -> String {
     message.chars().take(8192).collect()
 }
 
+async fn read_bounded_output(
+    mut pipe: impl AsyncRead + Unpin,
+    stream: &'static str,
+) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let mut chunk = [0_u8; 8192];
+    loop {
+        let read = pipe
+            .read(&mut chunk)
+            .await
+            .context("Read Starkscan CLI output")?;
+        if read == 0 {
+            return Ok(bytes);
+        }
+        ensure!(
+            read <= MAX_OUTPUT_BYTES - bytes.len(),
+            "Starkscan CLI output exceeded the supported limit ({stream})"
+        );
+        bytes.extend_from_slice(&chunk[..read]);
+    }
+}
+
+async fn stop_owned_child(child: &mut Child) -> Result<()> {
+    // This owns only the direct CLI child, never an arbitrary PID or group.
+    // Always attempt reaping, even if termination races with natural exit.
+    let termination_error = child.start_kill().err();
+    match tokio::time::timeout(CHILD_CLEANUP_TIMEOUT, child.wait()).await {
+        Ok(status) => status.context("Reap owned Starkscan CLI child").map(|_| ()),
+        Err(_) => {
+            let error = anyhow!("Owned Starkscan CLI child cleanup timed out after 5 seconds");
+            Err(match termination_error {
+                Some(termination) => error.context(format!(
+                    "Could not terminate owned CLI child: {termination}"
+                )),
+                None => error,
+            })
+        }
+    }
+}
+
+async fn bounded_output(
+    command: &mut Command,
+    limit: Duration,
+    timeout_message: &'static str,
+) -> Result<std::process::Output> {
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .context("Start Starkscan CLI")?;
+    let streams = child.stdout.take().zip(child.stderr.take());
+    let Some((stdout, stderr)) = streams else {
+        stop_owned_child(&mut child).await?;
+        bail!("Starkscan CLI output pipes are unavailable");
+    };
+    let captured = tokio::time::timeout(limit, async {
+        let (stdout, stderr, status) = tokio::try_join!(
+            read_bounded_output(stdout, "stdout"),
+            read_bounded_output(stderr, "stderr"),
+            async { child.wait().await.context("Wait for Starkscan CLI") },
+        )?;
+        Ok::<_, anyhow::Error>(std::process::Output {
+            status,
+            stdout,
+            stderr,
+        })
+    })
+    .await;
+    let error = match captured {
+        Ok(Ok(output)) => return Ok(output),
+        Ok(Err(error)) => error,
+        Err(_) => anyhow!(timeout_message),
+    };
+    // try_join/timeout dropped both readers before cleanup: no detached reader
+    // task or unbounded partial output survives a failure.
+    if let Err(cleanup) = stop_owned_child(&mut child).await {
+        return Err(error.context(format!(
+            "Owned CLI cleanup could not be proved: {cleanup:#}"
+        )));
+    }
+    Err(error)
+}
+
 async fn execute(
     cli: &Path,
     directory: &Path,
@@ -125,16 +212,13 @@ async fn execute(
     if let Some(key) = api_key {
         command.env("STARKSCAN_API_KEY", key);
     }
-    let output = tokio::time::timeout(Duration::from_secs(600), command.output())
-        .await
-        .context(
-            "Starkscan CLI timed out; do not create another submission before checking job state",
-        )?
-        .context("Run Starkscan CLI 0.7.2+; install it with npm install --global @starkscan/cli")?;
-    ensure!(
-        output.stdout.len() <= 4 * 1024 * 1024 && output.stderr.len() <= 4 * 1024 * 1024,
-        "Starkscan CLI output exceeded the supported limit"
-    );
+    let output = bounded_output(
+        &mut command,
+        Duration::from_secs(600),
+        "Starkscan CLI timed out; do not create another submission before checking job state",
+    )
+    .await
+    .context("Run Starkscan CLI 0.7.2+; install it with npm install --global @starkscan/cli")?;
     if !output.status.success() {
         bail!(
             "Starkscan CLI failed: {}",
@@ -206,18 +290,18 @@ fn archive_paths(path: &Path) -> Result<Vec<String>> {
 
 impl PreparedPackage {
     pub async fn prepare(cli: PathBuf, selection: Selection) -> Result<Self> {
-        let output = tokio::time::timeout(
+        let mut command = Command::new(&cli);
+        command
+            .arg("--version")
+            .stdin(Stdio::null())
+            .env_remove("STARKSCAN_API_KEY")
+            .env_remove("MEZCAL_API_KEY");
+        let output = bounded_output(
+            &mut command,
             Duration::from_secs(15),
-            Command::new(&cli)
-                .arg("--version")
-                .stdin(Stdio::null())
-                .env_remove("STARKSCAN_API_KEY")
-                .env_remove("MEZCAL_API_KEY")
-                .kill_on_drop(true)
-                .output(),
+            "starkscan --version timed out",
         )
         .await
-        .context("starkscan --version timed out")?
         .context("Install Starkscan CLI 0.7.2+: npm install --global @starkscan/cli")?;
         ensure!(output.status.success(), "starkscan --version failed");
         check_cli_version(&output.stdout)?;
@@ -334,6 +418,122 @@ impl PreparedPackage {
 mod tests {
     use super::*;
     use flate2::{Compression, write::GzEncoder};
+    use test_case::test_case;
+
+    #[cfg(unix)]
+    fn assert_writer_reaped(directory: &Path) {
+        let pid = std::fs::read_to_string(directory.join("pid")).unwrap();
+        let pid: u32 = pid.trim().parse().unwrap();
+        let output = std::process::Command::new("/bin/ps")
+            .args(["-p", &pid.to_string(), "-o", "pid="])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stderr.is_empty());
+        assert!(output.stdout.is_empty(), "owned writer PID {pid} survived");
+    }
+
+    #[cfg(unix)]
+    fn bounded_writer_cli(directory: &Path, stderr: bool) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = directory.join("starkscan");
+        let redirect = if stderr { " >&2" } else { "" };
+        // A finite 5 MiB writer, then an exec (same PID) with a known natural
+        // exit. Even a regressed unbounded capture only buffers that finite data.
+        let script = format!(
+            r#"#!/bin/sh
+set -eu
+base="$(dirname "$0")"
+printf '%s' "$$" > "$base/pid"
+i=0
+while [ "$i" -lt 1280 ]; do
+ printf '%04096d' 0{redirect}
+ i=$((i + 1))
+done
+exec sleep 5
+"#
+        );
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        path
+    }
+
+    #[cfg(unix)]
+    #[test_case(false, false; "execute_stdout")]
+    #[test_case(false, true; "execute_stderr")]
+    #[test_case(true, false; "version_stdout")]
+    #[test_case(true, true; "version_stderr")]
+    #[tokio::test]
+    async fn live_output_limit_reaps_writer_before_natural_exit(version: bool, stderr: bool) {
+        let fixture = tempfile::tempdir().unwrap();
+        let cli = bounded_writer_cli(fixture.path(), stderr);
+        let started = std::time::Instant::now();
+        let error = if version {
+            PreparedPackage::prepare(cli, selection(fixture.path()))
+                .await
+                .err()
+                .expect("version writer must exceed its output limit")
+        } else {
+            execute(&cli, fixture.path(), &[], None).await.unwrap_err()
+        };
+        assert!(format!("{error:#}").contains("output exceeded the supported limit"));
+        assert!(started.elapsed() < Duration::from_secs(4));
+        assert_writer_reaped(fixture.path());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn below_limit_valid_envelope_drains_both_streams() {
+        use std::os::unix::fs::PermissionsExt;
+        let fixture = tempfile::tempdir().unwrap();
+        let cli = fixture.path().join("starkscan");
+        std::fs::write(
+            &cli,
+            r#"#!/bin/sh
+set -eu
+printf '{"ok":true,"data":{"padding":"'
+i=0
+while [ "$i" -lt 1023 ]; do
+ printf '%04096d' 0
+ printf 'diagnostic' >&2
+ i=$((i + 1))
+done
+printf '"}}'
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let data = execute(&cli, fixture.path(), &[], None).await.unwrap();
+        assert_eq!(data["padding"].as_str().unwrap().len(), 1023 * 4096);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn timeout_reaps_live_owned_child() {
+        use std::os::unix::fs::PermissionsExt;
+        let fixture = tempfile::tempdir().unwrap();
+        let cli = fixture.path().join("starkscan");
+        std::fs::write(
+            &cli,
+            r#"#!/bin/sh
+set -eu
+base="$(dirname "$0")"
+printf '%s' "$$" > "$base/pid"
+exec sleep 5
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let error = bounded_output(
+            &mut Command::new(cli),
+            Duration::from_millis(200),
+            "controlled timeout",
+        )
+        .await
+        .unwrap_err();
+        assert!(error.to_string().contains("controlled timeout"));
+        assert_writer_reaped(fixture.path());
+    }
 
     #[test]
     fn released_cli_version_is_required() {
@@ -459,6 +659,7 @@ while [ "$#" -gt 0 ]; do
   *) shift ;;
  esac
 done
+printf '%s\n' "$action" >> "$base/calls"
 if [ "$action" = prepare ]; then
  [ -z "${STARKSCAN_API_KEY:-}" ] || exit 90
  cp "$base/fixture.tar.gz" "$archive"
@@ -466,6 +667,16 @@ if [ "$action" = prepare ]; then
  printf '{"ok":true,"data":{"packageWritten":true,"archiveWritten":true}}'
 elif [ "$action" = submit ]; then
  [ "${STARKSCAN_API_KEY:-}" = 'test-only-not-a-credential' ] || exit 91
+ if [ -f "$base/overflow-submit" ]; then
+  printf '%s' "$$" > "$base/pid"
+  printf '%s' "$STARKSCAN_API_KEY"
+  i=0
+  while [ "$i" -lt 1280 ]; do
+   printf '%04096d' 0
+   i=$((i + 1))
+  done
+  exec sleep 5
+ fi
  if [ -f "$base/fail" ]; then
   printf 'upload interrupted for vrf_example: %s' "$STARKSCAN_API_KEY" >&2
   exit 1
@@ -542,6 +753,53 @@ fi
             assert!(!error.contains("test-only-not-a-credential"));
             assert!(error.contains("[REDACTED]"));
             assert_eq!(error.contains("--publish-source"), publish);
+            std::fs::remove_dir_all(private).unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn output_failure_preserves_package_key_and_publication_without_retry() {
+        for publish in [false, true] {
+            let fixture = tempfile::tempdir().unwrap();
+            let cli = fake_cli(fixture.path(), false);
+            std::fs::write(fixture.path().join("overflow-submit"), "").unwrap();
+            let prepared = PreparedPackage::prepare(cli, selection(fixture.path()))
+                .await
+                .unwrap();
+            let private = prepared.directory.path().to_owned();
+            let package = std::fs::read(&prepared.package).unwrap();
+            let archive = std::fs::read(&prepared.archive).unwrap();
+            let error = prepared
+                .submit_with_key(publish, "test-only-not-a-credential")
+                .await
+                .unwrap_err();
+            let error = format!("{error:#}");
+            let args = std::fs::read_to_string(fixture.path().join("args")).unwrap();
+            let args: Vec<_> = args.lines().collect();
+            let key = args
+                .windows(2)
+                .find(|pair| pair[0] == "--idempotency-key")
+                .unwrap()[1];
+            assert!(key.starts_with("sncast-"));
+            assert!(error.contains(key));
+            assert!(error.contains("output exceeded the supported limit"));
+            assert!(!error.contains("test-only-not-a-credential"));
+            assert_eq!(error.contains("--publish-source"), publish);
+            assert_eq!(
+                std::fs::read(private.join("package.json")).unwrap(),
+                package
+            );
+            assert_eq!(
+                std::fs::read(private.join("source.tar.gz")).unwrap(),
+                archive
+            );
+            let calls = std::fs::read_to_string(fixture.path().join("calls")).unwrap();
+            assert_eq!(
+                calls.lines().filter(|action| *action == "submit").count(),
+                1
+            );
+            assert_writer_reaped(fixture.path());
             std::fs::remove_dir_all(private).unwrap();
         }
     }
