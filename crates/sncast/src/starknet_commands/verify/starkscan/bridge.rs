@@ -107,7 +107,7 @@ async fn read_bounded_output(
     stream: &'static str,
 ) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    let mut chunk = [0_u8; 8192];
+    let mut chunk = vec![0_u8; 8192];
     loop {
         let read = pipe
             .read(&mut chunk)
@@ -128,17 +128,16 @@ async fn stop_owned_child(child: &mut Child) -> Result<()> {
     // This owns only the direct CLI child, never an arbitrary PID or group.
     // Always attempt reaping, even if termination races with natural exit.
     let termination_error = child.start_kill().err();
-    match tokio::time::timeout(CHILD_CLEANUP_TIMEOUT, child.wait()).await {
-        Ok(status) => status.context("Reap owned Starkscan CLI child").map(|_| ()),
-        Err(_) => {
-            let error = anyhow!("Owned Starkscan CLI child cleanup timed out after 5 seconds");
-            Err(match termination_error {
-                Some(termination) => error.context(format!(
-                    "Could not terminate owned CLI child: {termination}"
-                )),
-                None => error,
-            })
-        }
+    if let Ok(status) = tokio::time::timeout(CHILD_CLEANUP_TIMEOUT, child.wait()).await {
+        status.context("Reap owned Starkscan CLI child").map(|_| ())
+    } else {
+        let error = anyhow!("Owned Starkscan CLI child cleanup timed out after 5 seconds");
+        Err(match termination_error {
+            Some(termination) => error.context(format!(
+                "Could not terminate owned CLI child: {termination}"
+            )),
+            None => error,
+        })
     }
 }
 
