@@ -58,3 +58,10 @@ If passed, assume "yes" as answer to confirmation prompt and run non-interactive
 Optional.
 
 Include test files under `src/` for verification. Only applies to `voyager`.
+
+## `--publish-source`
+
+Optional. Applies only to `--verifier starkscan`.
+Publish the selected source files after exact verification. Omitted means the
+source remains private. Review the [Starkscan workflow](../../starknet/verify.md#starkscan)
+and source-publication terms before opting in.
