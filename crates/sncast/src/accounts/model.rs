@@ -92,6 +92,14 @@ macro_rules! identifier {
             }
         }
 
+        impl FromStr for $name {
+            type Err = AccountsError;
+
+            fn from_str(value: &str) -> Result<Self, Self::Err> {
+                Self::new(value)
+            }
+        }
+
         impl From<$name> for String {
             fn from(value: $name) -> Self {
                 value.0
@@ -284,6 +292,37 @@ mod tests {
     fn identifiers_reject_empty_values() {
         assert!(AccountName::new("").is_err());
         assert!(AccountName::new("  \t").is_err());
+    }
+
+    #[test]
+    fn account_names_parse_consistently_with_existing_conversions() {
+        for value in ["alice", " alice ", "account-3"] {
+            let expected = AccountName::new(value).unwrap();
+            assert_eq!(value.parse::<AccountName>().unwrap(), expected);
+            assert_eq!(AccountName::try_from(value).unwrap(), expected);
+            assert_eq!(AccountName::try_from(value.to_owned()).unwrap(), expected);
+        }
+        for value in ["", "  \t"] {
+            let error = value.parse::<AccountName>().unwrap_err();
+            assert!(matches!(
+                error,
+                AccountsError::EmptyIdentifier {
+                    kind: "account name"
+                }
+            ));
+            let expected = AccountName::new(value).unwrap_err().to_string();
+            assert_eq!(error.to_string(), expected);
+            assert_eq!(
+                AccountName::try_from(value).unwrap_err().to_string(),
+                expected
+            );
+            assert_eq!(
+                AccountName::try_from(value.to_owned())
+                    .unwrap_err()
+                    .to_string(),
+                expected
+            );
+        }
     }
 
     #[test]

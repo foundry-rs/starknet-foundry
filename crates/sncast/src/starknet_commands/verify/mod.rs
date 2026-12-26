@@ -24,6 +24,7 @@ use std::process::ExitCode;
 
 pub mod explorer;
 pub mod starkloupe;
+pub mod starkscan;
 pub mod voyager;
 
 use explorer::ContractIdentifier;
@@ -66,7 +67,7 @@ pub struct ContractIdentifierArgs {
 
 #[derive(Args)]
 pub struct VerifyCommonArgs {
-    /// Provider used for the verification [possible values: starkloupe, voyager]
+    /// Provider used for the verification [possible values: starkloupe, voyager, starkscan]
     #[arg(short, long, value_parser = parse_verifier)]
     pub verifier: Verifier,
 
@@ -77,6 +78,29 @@ pub struct VerifyCommonArgs {
     /// Assume "yes" as answer to confirmation prompt and run non-interactively
     #[arg(long, default_value = "false", requires = "verifier")]
     pub confirm_verification: bool,
+
+    /// Publish matching source on Starkscan after exact verification (Starkscan only)
+    #[arg(long, default_value = "false", requires = "verifier")]
+    pub publish_source: bool,
+
+    /// Declared Starknet target to verify (Starkscan only; required if ambiguous)
+    #[arg(long, requires = "verifier")]
+    pub target_name: Option<String>,
+}
+
+impl VerifyCommonArgs {
+    pub fn validate_options(&self) -> Result<()> {
+        if self.target_name.is_some() && !matches!(self.verifier, Verifier::Starkscan) {
+            bail!("--target-name applies only to the Starkscan verifier");
+        }
+        if self.publish_source && !matches!(self.verifier, Verifier::Starkscan) {
+            bail!("--publish-source applies only to the Starkscan verifier");
+        }
+        if self.test_files && matches!(self.verifier, Verifier::Starkscan) {
+            bail!("--test-files applies only to the Voyager verifier");
+        }
+        Ok(())
+    }
 }
 
 impl ContractIdentifierArgs {
@@ -97,6 +121,7 @@ impl ContractIdentifierArgs {
 pub enum Verifier {
     Starkloupe,
     Voyager,
+    Starkscan,
 }
 
 impl fmt::Display for Verifier {
@@ -104,6 +129,7 @@ impl fmt::Display for Verifier {
         match *self {
             Verifier::Starkloupe => write!(f, "starkloupe"),
             Verifier::Voyager => write!(f, "voyager"),
+            Verifier::Starkscan => write!(f, "starkscan"),
         }
     }
 }
@@ -204,8 +230,14 @@ pub async fn verify(args: Verify, config: CastConfig, ui: &UI) -> Result<ExitCod
         package: scarb_package,
     } = args;
 
+    common.validate_options()?;
     let manifest_path = assert_manifest_path_exists()?;
     let package = get_package_metadata(&manifest_path, &scarb_package)?;
+    let package = if matches!(common.verifier, Verifier::Starkscan) {
+        starkscan::package_for_target(&package, common.target_name.as_deref())?
+    } else {
+        package
+    };
 
     let provider = rpc.get_provider(&config, ui).await?;
 
@@ -225,14 +257,20 @@ pub async fn verify(args: Verify, config: CastConfig, ui: &UI) -> Result<ExitCod
         ui,
     )?;
 
+    let common_verifier_for_name = common.verifier.clone();
     let result = verify_contract(
         common,
         contract_identifier,
-        resolved_contract_name,
+        if matches!(common_verifier_for_name, Verifier::Starkscan) {
+            contract_name
+        } else {
+            resolved_contract_name
+        },
         scarb_package,
         &provider,
         network,
         workspace_dir.to_path_buf(),
+        &config.scarb_profile,
         ui,
     )
     .await;
@@ -249,8 +287,10 @@ pub async fn verify_contract(
     provider: &JsonRpcClient<HttpTransport>,
     network: Network,
     workspace_dir: Utf8PathBuf,
+    build_profile: &str,
     ui: &UI,
 ) -> Result<VerifyResponse> {
+    common.validate_options()?;
     // Handle test_files warning for Starkloupe
     if matches!(common.verifier, Verifier::Starkloupe) && common.test_files {
         ui.print_warning("The `--test-files` option is ignored for Starkloupe verifier");
@@ -258,6 +298,35 @@ pub async fn verify_contract(
 
     // Create verifier instance, gather files, and perform verification
     match common.verifier {
+        Verifier::Starkscan => {
+            let prepared = starkscan::prepare(
+                network,
+                workspace_dir,
+                contract_identifier,
+                &contract_name,
+                scarb_package,
+                common.target_name.as_deref(),
+                build_profile,
+                provider,
+            )
+            .await?;
+            if common.publish_source {
+                ui.print_warning("Matching source will be published after exact verification. Public files may be copied permanently. See https://starkscan.co/terms (section 3.6)");
+            }
+            display_files_and_confirm(
+                &common.verifier,
+                prepared.files.clone(),
+                common.confirm_verification,
+                ui,
+            )?;
+            let job = prepared.submit(common.publish_source).await?;
+            Ok(VerifyResponse {
+                message: format!(
+                    "{contract_name} submitted to Starkscan; exact verification is pending. Check the result with: starkscan --base-url {} --chain SN_MAIN verify status {job}",
+                    starkscan::API_URL
+                ),
+            })
+        }
         Verifier::Starkloupe => {
             let starkloupe =
                 StarkloupeVerificationInterface::new(network, workspace_dir, provider, ui)?;
@@ -324,6 +393,106 @@ mod tests {
     use url::Url;
     use wiremock::matchers::{body_partial_json, method};
     use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    #[test]
+    fn target_name_is_shared_by_verify_and_declare_verification() {
+        use crate::{Cli, Commands};
+        use clap::Parser;
+
+        let args = [
+            "--contract-name",
+            "map::Map",
+            "--verifier",
+            "starkscan",
+            "--target-name",
+            "selected",
+        ];
+        let verify = Cli::try_parse_from(
+            ["sncast", "verify", "--class-hash", "0x1"]
+                .into_iter()
+                .chain(args),
+        )
+        .unwrap();
+        let Commands::Verify(verify) = verify.command else {
+            panic!("verify command expected")
+        };
+        assert_eq!(verify.common.target_name.as_deref(), Some("selected"));
+        let declare = Cli::try_parse_from(["sncast", "declare"].into_iter().chain(args)).unwrap();
+        let Commands::Declare(declare) = declare.command else {
+            panic!("declare command expected")
+        };
+        assert_eq!(
+            declare.verify.unwrap().target_name.as_deref(),
+            Some("selected")
+        );
+        assert!(
+            Cli::try_parse_from([
+                "sncast",
+                "declare",
+                "--contract-name",
+                "Map",
+                "--target-name",
+                "selected",
+            ])
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn verifier_options_reject_unsupported_combinations() {
+        use super::{Verifier, VerifyCommonArgs};
+        for (verifier, publish_source, test_files, expected) in [
+            (
+                Verifier::Voyager,
+                true,
+                false,
+                "--publish-source applies only to the Starkscan verifier",
+            ),
+            (
+                Verifier::Starkloupe,
+                true,
+                false,
+                "--publish-source applies only to the Starkscan verifier",
+            ),
+            (
+                Verifier::Starkscan,
+                false,
+                true,
+                "--test-files applies only to the Voyager verifier",
+            ),
+        ] {
+            let common = VerifyCommonArgs {
+                verifier,
+                publish_source,
+                test_files,
+                confirm_verification: false,
+                target_name: None,
+            };
+            assert_eq!(common.validate_options().unwrap_err().to_string(), expected);
+        }
+    }
+
+    #[test]
+    fn verifier_options_preserve_supported_combinations() {
+        use super::{Verifier, VerifyCommonArgs};
+        for (verifier, publish_source, test_files) in [
+            (Verifier::Voyager, false, false),
+            (Verifier::Voyager, false, true),
+            (Verifier::Starkloupe, false, false),
+            (Verifier::Starkloupe, false, true),
+            (Verifier::Starkscan, false, false),
+            (Verifier::Starkscan, true, false),
+        ] {
+            let common = VerifyCommonArgs {
+                verifier,
+                publish_source,
+                test_files,
+                confirm_verification: false,
+                target_name: None,
+            };
+            common.validate_options().unwrap();
+        }
+    }
 
     fn package_metadata_for_test_contract(contract_dir: &str) -> PackageMetadata {
         let manifest_path = Utf8PathBuf::from(format!(

@@ -114,6 +114,15 @@ Optional.
 The verification provider to use for the verification. Possible values are:
 * `starkloupe`
 * `voyager`
+* `starkscan`
+
+## `--target-name <TARGET_NAME>`
+Optional. Requires `--verifier starkscan`.
+
+Select a declared `[[target.starknet-contract]]` by name for both declaration
+artifact loading and subsequent Starkscan verification. Required when the
+selected package declares multiple Starknet targets; an unknown name or an
+ambiguous omitted target fails before declaration. Other verifiers reject it.
 
 ## `--confirm-verification`
 Optional.
@@ -126,3 +135,9 @@ Optional.
 
 Include test files under `src/` for verification. Only applies to `voyager`.
 Requires [`--verifier`](#--verifier--v-verifier) flag to be used.
+
+## `--publish-source`
+
+Optional. Applies only when `--verifier starkscan` is selected.
+Publish matching source after exact verification. Source remains private when
+this flag is omitted. See the [verification guide](../../starknet/verify.md#starkscan).

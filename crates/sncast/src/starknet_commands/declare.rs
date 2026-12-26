@@ -45,7 +45,7 @@ use universal_sierra_compiler_api::compile_contract_sierra;
 
 use crate::starknet_commands::verify::explorer::ContractIdentifier;
 use crate::starknet_commands::verify::{
-    VerifyCommonArgs, resolve_verification_network, verify_contract,
+    Verifier, VerifyCommonArgs, resolve_verification_network, starkscan, verify_contract,
 };
 use shared::utils::contract_name_from_module_path;
 
@@ -100,7 +100,8 @@ pub async fn declare(
     config: CastConfig,
     ui: &UI,
 ) -> Result<ExitCode> {
-    if args.verify.is_some() {
+    if let Some(verification) = &args.verify {
+        verification.validate_options()?;
         // Force waiting for declaration before verification
         wait_config.wait = true;
     }
@@ -109,6 +110,12 @@ pub async fn declare(
     let account = get_account(&config, &provider, &args.rpc, ui).await?;
     let scarb_toml_path = assert_manifest_path_exists()?;
     let package = get_package_metadata(&scarb_toml_path, &args.package)?;
+    let package = match &args.verify {
+        Some(verification) if matches!(verification.verifier, Verifier::Starkscan) => {
+            starkscan::package_for_target(&package, verification.target_name.as_deref())?
+        }
+        _ => package,
+    };
 
     let artifacts = build_and_load_artifacts(
         &package,
@@ -437,16 +444,25 @@ async fn verify_after_declare(
 
     let network = resolve_verification_network(rpc, provider, config).await?;
 
+    let starkscan = matches!(
+        verify_args.verifier,
+        crate::starknet_commands::verify::Verifier::Starkscan
+    );
     verify_contract(
         verify_args,
         ContractIdentifier::ClassHash {
             class_hash: class_hash.to_fixed_hex_string(),
         },
-        contract_name_from_module_path(contract_name).to_string(),
+        if starkscan {
+            contract_name.to_string()
+        } else {
+            contract_name_from_module_path(contract_name).to_string()
+        },
         package,
         provider,
         network,
         workspace_dir.to_path_buf(),
+        &config.scarb_profile,
         ui,
     )
     .await
