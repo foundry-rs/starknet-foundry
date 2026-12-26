@@ -18,6 +18,8 @@ use std::path::{Path, PathBuf};
 
 use super::explorer::ContractIdentifier;
 
+pub(super) const API_URL: &str = "https://api.starkscan.co";
+
 mod bridge;
 pub use bridge::PreparedPackage;
 use bridge::{Selection, policy_for_scarb};

@@ -16,7 +16,7 @@ use tempfile::TempDir;
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::{Child, Command};
 
-const API_URL: &str = "https://api.starkscan.co";
+use super::API_URL;
 const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_EXPANDED_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_PATHS: usize = 10_000;
@@ -413,7 +413,7 @@ impl PreparedPackage {
                     ""
                 };
                 Err(anyhow!(
-                    "{error:#}. Keep the prepared package at {} and replay only that same package with --idempotency-key {key}{publication}. If a job ID is known, check its state first. If the creation response was lost, replay the identical request with this same key; do not create a different job",
+                    "{error:#}. Keep the prepared package at {} and replay only that same package with --base-url {API_URL} --chain SN_MAIN --idempotency-key {key}{publication}. If a job ID is known, check its state first. If the creation response was lost, replay the identical request with this same key; do not create a different job",
                     directory.display()
                 ))
             }
@@ -705,6 +705,12 @@ exec sleep 5
         if fail_submission {
             std::fs::write(directory.join("fail"), "").unwrap();
         }
+        // This mock's configured default deliberately conflicts with API_URL.
+        std::fs::write(
+            directory.join("configured-base-url"),
+            "https://configured.example.invalid",
+        )
+        .unwrap();
         let path = directory.join("starkscan");
         std::fs::write(
             &path,
@@ -716,14 +722,17 @@ printf '%s\n' "$@" > "$base/args"
 action=''
 out=''
 archive=''
+base_url="$(cat "$base/configured-base-url")"
 while [ "$#" -gt 0 ]; do
  case "$1" in
   prepare|submit) action="$1"; shift ;;
+  --base-url) base_url="$2"; shift 2 ;;
   --output) out="$2"; shift 2 ;;
   --archive) archive="$2"; shift 2 ;;
   *) shift ;;
  esac
 done
+[ "$base_url" = 'https://api.starkscan.co' ] || exit 93
 printf '%s\n' "$action" >> "$base/calls"
 if [ "$action" = prepare ]; then
  [ -z "${STARKSCAN_API_KEY:-}" ] || exit 90
@@ -814,6 +823,8 @@ fi
             assert!(private.join("package.json").is_file());
             assert!(private.join("source.tar.gz").is_file());
             assert!(error.contains("vrf_example"));
+            assert!(error.contains("--base-url https://api.starkscan.co --chain SN_MAIN"));
+            assert!(!error.contains("configured.example.invalid"));
             assert!(error.contains("--idempotency-key sncast-"));
             assert!(!error.contains("test-only-not-a-credential"));
             assert!(error.contains("[REDACTED]"));
@@ -848,6 +859,8 @@ fi
                 .unwrap()[1];
             assert!(key.starts_with("sncast-"));
             assert!(error.contains(key));
+            assert!(error.contains("--base-url https://api.starkscan.co --chain SN_MAIN"));
+            assert!(!error.contains("configured.example.invalid"));
             assert!(error.contains("output exceeded the supported limit"));
             assert!(!error.contains("test-only-not-a-credential"));
             assert_eq!(error.contains("--publish-source"), publish);

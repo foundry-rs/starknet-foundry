@@ -89,9 +89,15 @@ pub struct VerifyCommonArgs {
 }
 
 impl VerifyCommonArgs {
-    pub fn validate_target_name(&self) -> Result<()> {
+    pub fn validate_options(&self) -> Result<()> {
         if self.target_name.is_some() && !matches!(self.verifier, Verifier::Starkscan) {
             bail!("--target-name applies only to the Starkscan verifier");
+        }
+        if self.publish_source && !matches!(self.verifier, Verifier::Starkscan) {
+            bail!("--publish-source applies only to the Starkscan verifier");
+        }
+        if self.test_files && matches!(self.verifier, Verifier::Starkscan) {
+            bail!("--test-files applies only to the Voyager verifier");
         }
         Ok(())
     }
@@ -224,7 +230,7 @@ pub async fn verify(args: Verify, config: CastConfig, ui: &UI) -> Result<ExitCod
         package: scarb_package,
     } = args;
 
-    common.validate_target_name()?;
+    common.validate_options()?;
     let manifest_path = assert_manifest_path_exists()?;
     let package = get_package_metadata(&manifest_path, &scarb_package)?;
     let package = if matches!(common.verifier, Verifier::Starkscan) {
@@ -284,10 +290,7 @@ pub async fn verify_contract(
     build_profile: &str,
     ui: &UI,
 ) -> Result<VerifyResponse> {
-    common.validate_target_name()?;
-    if common.publish_source && !matches!(common.verifier, Verifier::Starkscan) {
-        bail!("--publish-source applies only to the Starkscan verifier");
-    }
+    common.validate_options()?;
     // Handle test_files warning for Starkloupe
     if matches!(common.verifier, Verifier::Starkloupe) && common.test_files {
         ui.print_warning("The `--test-files` option is ignored for Starkloupe verifier");
@@ -296,9 +299,6 @@ pub async fn verify_contract(
     // Create verifier instance, gather files, and perform verification
     match common.verifier {
         Verifier::Starkscan => {
-            if common.test_files {
-                bail!("--test-files applies only to the Voyager verifier");
-            }
             let prepared = starkscan::prepare(
                 network,
                 workspace_dir,
@@ -322,7 +322,8 @@ pub async fn verify_contract(
             let job = prepared.submit(common.publish_source).await?;
             Ok(VerifyResponse {
                 message: format!(
-                    "{contract_name} submitted to Starkscan; exact verification is pending. Check the result with: starkscan --chain SN_MAIN verify status {job}"
+                    "{contract_name} submitted to Starkscan; exact verification is pending. Check the result with: starkscan --base-url {} --chain SN_MAIN verify status {job}",
+                    starkscan::API_URL
                 ),
             })
         }
@@ -435,6 +436,62 @@ mod tests {
             ])
             .is_err()
         );
+    }
+
+    #[test]
+    fn verifier_options_reject_unsupported_combinations() {
+        use super::{Verifier, VerifyCommonArgs};
+        for (verifier, publish_source, test_files, expected) in [
+            (
+                Verifier::Voyager,
+                true,
+                false,
+                "--publish-source applies only to the Starkscan verifier",
+            ),
+            (
+                Verifier::Starkloupe,
+                true,
+                false,
+                "--publish-source applies only to the Starkscan verifier",
+            ),
+            (
+                Verifier::Starkscan,
+                false,
+                true,
+                "--test-files applies only to the Voyager verifier",
+            ),
+        ] {
+            let common = VerifyCommonArgs {
+                verifier,
+                publish_source,
+                test_files,
+                confirm_verification: false,
+                target_name: None,
+            };
+            assert_eq!(common.validate_options().unwrap_err().to_string(), expected);
+        }
+    }
+
+    #[test]
+    fn verifier_options_preserve_supported_combinations() {
+        use super::{Verifier, VerifyCommonArgs};
+        for (verifier, publish_source, test_files) in [
+            (Verifier::Voyager, false, false),
+            (Verifier::Voyager, false, true),
+            (Verifier::Starkloupe, false, false),
+            (Verifier::Starkloupe, false, true),
+            (Verifier::Starkscan, false, false),
+            (Verifier::Starkscan, true, false),
+        ] {
+            let common = VerifyCommonArgs {
+                verifier,
+                publish_source,
+                test_files,
+                confirm_verification: false,
+                target_name: None,
+            };
+            common.validate_options().unwrap();
+        }
     }
 
     fn package_metadata_for_test_contract(contract_dir: &str) -> PackageMetadata {

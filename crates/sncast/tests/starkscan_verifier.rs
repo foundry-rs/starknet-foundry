@@ -288,6 +288,91 @@ async fn target_name_is_rejected_for_other_verifiers(command: &str, verifier: &s
     assert!(rpc.received_requests().await.unwrap().is_empty());
 }
 
+#[test_case(
+    "verify",
+    "voyager",
+    "--publish-source",
+    "--publish-source applies only to the Starkscan verifier"
+)]
+#[test_case(
+    "declare",
+    "voyager",
+    "--publish-source",
+    "--publish-source applies only to the Starkscan verifier"
+)]
+#[test_case(
+    "verify",
+    "starkscan",
+    "--test-files",
+    "--test-files applies only to the Voyager verifier"
+)]
+#[test_case(
+    "declare",
+    "starkscan",
+    "--test-files",
+    "--test-files applies only to the Voyager verifier"
+)]
+#[tokio::test]
+async fn unsupported_verifier_flags_fail_before_rpc_build_or_client(
+    command: &str,
+    verifier: &str,
+    flag: &str,
+    expected_error: &str,
+) {
+    let project = project();
+    let client = tempfile::tempdir().unwrap();
+    install_fake_client(client.path());
+    let scarb = client.path().join("unexpected-scarb");
+    fs::write(
+        &scarb,
+        r#"#!/bin/sh
+set -eu
+base="$(dirname "$0")"
+printf 'unexpected build or metadata call' > "$base/scarb-called"
+exit 99
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&scarb, fs::Permissions::from_mode(0o700)).unwrap();
+    let rpc = rpc("0x534e5f4d41494e").await;
+    let uri = rpc.uri();
+    let mut args = vec![
+        command,
+        "--contract-name",
+        "Map",
+        "--verifier",
+        verifier,
+        flag,
+        "--url",
+        &uri,
+        "--confirm-verification",
+    ];
+    if command == "verify" {
+        args.extend(["--class-hash", "0x1"]);
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_sncast"))
+        .args(args)
+        .env("PATH", client_path(client.path()))
+        .env("SCARB", &scarb)
+        .env_remove("STARKSCAN_API_KEY")
+        .env_remove("MEZCAL_API_KEY")
+        .current_dir(project.path())
+        .output()
+        .await
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains(expected_error));
+    assert!(rpc.received_requests().await.unwrap().is_empty());
+    assert!(!client.path().join("scarb-called").exists());
+    assert!(!client.path().join("arguments").exists());
+    assert!(
+        !project
+            .path()
+            .join("target/release/map.starknet_artifacts.json")
+            .exists()
+    );
+}
+
 #[test_case(false, "Map")]
 #[test_case(true, "Map")]
 #[test_case(false, "map::Map")]
@@ -319,6 +404,7 @@ async fn mainnet_uses_exact_selectors_and_explicit_publication(publish: bool, co
     let output = Command::new(env!("CARGO_BIN_EXE_sncast"))
         .args(&args)
         .env("PATH", client_path(client.path()))
+        .env("STARKSCAN_BASE_URL", "https://environment.example.invalid")
         .env("STARKSCAN_API_KEY", "test-only-not-a-credential")
         .current_dir(project.path())
         .output()
@@ -330,7 +416,10 @@ async fn mainnet_uses_exact_selectors_and_explicit_publication(publish: bool, co
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(String::from_utf8_lossy(&output.stdout).contains("exact verification is pending"));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("starkscan --base-url https://api.starkscan.co --chain SN_MAIN verify status vrf_sncast_test"));
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("environment.example.invalid"));
     let arguments = fs::read_to_string(client.path().join("arguments")).unwrap();
+    assert!(arguments.contains("--base-url\nhttps://api.starkscan.co"));
     assert!(arguments.contains("--chain\nSN_MAIN"));
     assert!(arguments.contains("--toolchain-policy-id\nstarkscan-exact-v27"));
     assert!(arguments.contains("--profile\nrelease"));

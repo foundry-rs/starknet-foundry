@@ -101,7 +101,7 @@ pub async fn declare(
     ui: &UI,
 ) -> Result<ExitCode> {
     if let Some(verification) = &args.verify {
-        verification.validate_target_name()?;
+        verification.validate_options()?;
         // Force waiting for declaration before verification
         wait_config.wait = true;
     }
