@@ -45,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Fixed
 
+- Felt values that do not fit in felt252 (absolute value of at least the field prime) in `--calldata`, `--constructor-calldata`, contract addresses, class hashes, `snfoundry.toml` aliases, multicall inputs, `--max-fee` and proof facts files are now rejected instead of being silently reduced modulo the prime.
 - `u96` values above `2^96 - 1` are now rejected before being serialized into calldata.
 - Double quotes and backslashes inside `ByteArray` values are now escaped when calldata or outputs are shown in Cairo-like form.
 
