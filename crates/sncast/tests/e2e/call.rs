@@ -42,6 +42,35 @@ fn test_happy_case() {
 }
 
 #[test]
+fn test_calldata_out_of_felt_range() {
+    // Field prime, the smallest value that does not fit in felt252
+    let calldata = "3618502788666131213697322783095070105623107215331596699973092056135872020481";
+    let args = vec![
+        "--accounts-file",
+        ACCOUNT_FILE_PATH,
+        "call",
+        "--url",
+        URL,
+        "--contract-address",
+        MAP_CONTRACT_ADDRESS_SEPOLIA,
+        "--function",
+        "get",
+        "--calldata",
+        calldata,
+    ];
+
+    let output = runner(&args).assert().failure();
+
+    assert_stderr_contains(
+        output,
+        indoc! {r"
+        Command: call
+        Error: Failed to parse `3618502788666131213697322783095070105623107215331596699973092056135872020481` to felt: value is out of range for felt252
+        "},
+    );
+}
+
+#[test]
 fn test_call_with_alias() {
     let tempdir = copy_config_to_tempdir("tests/data/files/snfoundry_aliases.toml", None);
     let args = vec![

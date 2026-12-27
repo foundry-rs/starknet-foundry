@@ -7845,6 +7845,7 @@ dependencies = [
  "insta",
  "itertools 0.15.0",
  "mimalloc",
+ "num-bigint",
  "num-traits",
  "primitive-types 0.14.0",
  "project-root",
