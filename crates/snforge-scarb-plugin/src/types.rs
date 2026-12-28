@@ -17,6 +17,14 @@ pub trait ParseFromExpr<E>: Sized {
     ) -> Result<Self, Diagnostic>;
 }
 
+/// Strips only the surrounding quotes, so an escaped quote at the end of the literal is preserved.
+pub fn strip_quotes(literal: &str, quote: char) -> &str {
+    literal
+        .strip_prefix(quote)
+        .and_then(|literal| literal.strip_suffix(quote))
+        .unwrap_or(literal)
+}
+
 #[derive(Debug, Clone)]
 pub enum Felt {
     Number(Number),
@@ -40,7 +48,7 @@ impl ParseFromExpr<Expr> for Felt {
     ) -> Result<Self, Diagnostic> {
         match expr {
             Expr::ShortString(string) => {
-                let string = string.text(db).trim_matches('\'').to_string();
+                let string = strip_quotes(&string.text(db), '\'').to_string();
                 Ok(Self::ShortString(ShortString(string)))
             }
             Expr::Literal(string) => {
@@ -131,7 +139,7 @@ impl ParseFromExpr<Expr> for String {
         arg_name: &str,
     ) -> Result<Self, Diagnostic> {
         match expr {
-            Expr::String(string) => Ok(string.text(db).trim_matches('"').to_string()),
+            Expr::String(string) => Ok(strip_quotes(&string.text(db), '"').to_string()),
             _ => Err(T::error(format!(
                 "<{arg_name}> invalid type, should be: double quoted string"
             ))),
@@ -147,7 +155,7 @@ impl ParseFromExpr<Expr> for ShortString {
     ) -> Result<Self, Diagnostic> {
         match expr {
             Expr::ShortString(string) => {
-                let string = string.text(db).trim_matches('\'').to_string();
+                let string = strip_quotes(&string.text(db), '\'').to_string();
                 Ok(ShortString(string))
             }
             _ => Err(T::error(format!(
