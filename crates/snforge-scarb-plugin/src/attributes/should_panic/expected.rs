@@ -2,7 +2,7 @@ use super::ShouldPanicCollector;
 use crate::{
     attributes::{AttributeInfo, ErrorExt},
     cairo_expression::CairoExpression,
-    types::{Felt, ParseFromExpr},
+    types::{Felt, ParseFromExpr, strip_quotes},
 };
 use cairo_lang_macro::{Diagnostic, TokenStream, quote};
 use cairo_lang_parser::utils::SimpleParserDatabase;
@@ -82,7 +82,7 @@ impl ParseFromExpr<Expr> for Expected {
                 ))
             }
             Expr::String(string) => Ok(Self::ByteArray(
-                string.text(db).trim_matches('"').to_string(),
+                strip_quotes(&string.text(db), '"').to_string(),
             )),
             Expr::Tuple(expressions) => {
                 let elements = expressions
@@ -114,7 +114,7 @@ impl ParseFromExpr<Expr> for ExpectedTupleItem {
                 Ok(Self::Felt(Felt::parse_from_expr::<T>(db, expr, arg_name)?))
             }
             Expr::String(string) => Ok(Self::ByteArray(
-                string.text(db).trim_matches('"').to_string(),
+                strip_quotes(&string.text(db), '"').to_string(),
             )),
             _ => Err(T::error(format!(
                 "<{arg_name}> tuple items must be string, short string or number"

@@ -64,6 +64,48 @@ fn work_with_expected_short_string_escaped() {
 }
 
 #[test]
+fn work_with_expected_string_ending_with_escaped_quote() {
+    let args = TokenStream::new(vec![TokenTree::Ident(Token::new(
+        r#"(expected: "say \"hi\"")"#,
+        TextSpan::call_site(),
+    ))]);
+
+    let result = should_panic(args, empty_function());
+
+    assert_diagnostics(&result, &[]);
+
+    insta::assert_snapshot!(format_output(&result));
+}
+
+#[test]
+fn work_with_expected_short_string_ending_with_escaped_quote() {
+    let args = TokenStream::new(vec![TokenTree::Ident(Token::new(
+        r"(expected: 'say \'hi\'')",
+        TextSpan::call_site(),
+    ))]);
+
+    let result = should_panic(args, empty_function());
+
+    assert_diagnostics(&result, &[]);
+
+    insta::assert_snapshot!(format_output(&result));
+}
+
+#[test]
+fn work_with_expected_tuple_ending_with_escaped_quote() {
+    let args = TokenStream::new(vec![TokenTree::Ident(Token::new(
+        r#"(expected: ("say \"hi\"", 'say \'hi\''))"#,
+        TextSpan::call_site(),
+    ))]);
+
+    let result = should_panic(args, empty_function());
+
+    assert_diagnostics(&result, &[]);
+
+    insta::assert_snapshot!(format_output(&result));
+}
+
+#[test]
 fn work_with_expected_tuple() {
     let args = TokenStream::new(vec![TokenTree::Ident(Token::new(
         r"(expected: ('panic data', ' or not'))",
