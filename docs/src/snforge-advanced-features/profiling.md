@@ -27,6 +27,30 @@ $ snforge test --build-profile
 ``` 
 The files with profiling data will be saved to `profile` directory.
 
+## Viewing the profile
+
+Each file in the `profile` directory is a `pprof`-compatible profile, named after the test it was generated for, for example `simple_package_tests_test_fib.pb.gz`.
+
+You can view it with `cairo-profiler`, which prints a top view closely mimicking `pprof` output:
+
+```shell
+$ cairo-profiler view profile/simple_package_tests_test_fib.pb.gz
+```
+
+To see all the samples available in the profile, use the `--list-samples` flag:
+
+```shell
+$ cairo-profiler view profile/simple_package_tests_test_fib.pb.gz --list-samples
+```
+
+Alternatively, you can open the profile in the `pprof` web interface. This requires Go, Graphviz and `pprof` to be installed:
+
+```shell
+$ go tool pprof -http=":8000" profile/simple_package_tests_test_fib.pb.gz
+```
+
+The command starts a web server at the specified port that provides an interactive interface. See the [pprof documentation](https://github.com/google/pprof) for more options.
+
 ## Passing arguments to `cairo-profiler`
 
 You can pass additional arguments to `cairo-profiler` by using the `--` separator. Everything after `--` will be passed
