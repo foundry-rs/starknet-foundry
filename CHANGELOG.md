@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `u96` values above `2^96 - 1` are now rejected before being serialized into calldata.
 - Double quotes and backslashes inside `ByteArray` values are now escaped when calldata or outputs are shown in Cairo-like form.
+- `u256`, `u384` and `u512` values that hold no digit (such as `""` or `"0x"`) or a misplaced `x` (such as `"0x0x1"`) are now rejected instead of being parsed into calldata.
 
 ## [0.65.0] - 2026-11-27
 

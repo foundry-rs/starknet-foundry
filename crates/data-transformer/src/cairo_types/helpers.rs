@@ -19,15 +19,19 @@ impl<'input> TryFrom<&'input [u8]> for RadixInput {
     type Error = ParseRadixError;
 
     fn try_from(bytes: &'input [u8]) -> Result<Self, Self::Error> {
-        let mut is_hex = false;
+        // Only a single leading `0x` is a prefix: any other `x` is an invalid digit
+        let (mut is_hex, digits) = match bytes.strip_prefix(b"0x") {
+            Some(digits) => (true, digits),
+            None => (false, bytes),
+        };
 
-        if bytes.len() > 2 {
-            is_hex = bytes[1] == b'x';
+        // An empty input, a bare `0x` or only `_` separators hold no digit, so they are not zero
+        if digits.iter().all(|&byte| byte == b'_') {
+            return Err(ParseRadixError::InvalidString);
         }
 
-        let result = bytes
+        let result = digits
             .iter()
-            .skip_while(|&&byte| byte == b'0' || byte == b'x')
             .filter(|&&byte| byte != b'_')
             .map(|&byte| {
                 if byte.is_ascii_digit() {

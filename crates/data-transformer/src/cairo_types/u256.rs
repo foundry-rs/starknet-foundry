@@ -112,6 +112,16 @@ mod tests {
         Ok(())
     }
 
+    #[test_case("" ; "empty")]
+    #[test_case("0x" ; "prefix_only")]
+    #[test_case("_" ; "separator_only")]
+    #[test_case("x12" ; "leading_x")]
+    #[test_case("00x12" ; "prefix_after_zeros")]
+    #[test_case("0x0x12" ; "double_prefix")]
+    fn test_invalid_from_str(encoded: &str) {
+        assert!(encoded.parse::<CairoU256>().is_err());
+    }
+
     #[test_case([0, 0], "0"; "zero")]
     #[test_case([2_325_180, 0], "2325180"; "small")]
     #[test_case(BIG_NUMBER_LIMBS, BIG_NUMBER_DEC; "big")]
