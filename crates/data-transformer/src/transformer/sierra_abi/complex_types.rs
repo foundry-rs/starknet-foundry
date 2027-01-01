@@ -419,17 +419,18 @@ impl SupportedCalldataKind for ExprStructCtorCall<'_> {
             )
         }
 
-        let fields = struct_args_with_values
-            .into_iter()
-            .map(|(arg_name, expr)| {
-                let abi_entry = struct_abi_definition
-                    .members
+        // Cairo serializes struct members in the order of their definition, not of the expression
+        let fields = struct_abi_definition
+            .members
+            .iter()
+            .map(|abi_member| {
+                let (_, expr) = struct_args_with_values
                     .iter()
-                    .find(|&abi_member| abi_member.name == arg_name)
-                    .expect("Arg name should be in ABI - it is checked before with HashSets");
+                    .find(|(arg_name, _)| *arg_name == abi_member.name)
+                    .expect("ABI member should be in args - it is checked before with HashSets");
                 Ok(CalldataStructField::new(build_representation(
-                    expr,
-                    &abi_entry.r#type,
+                    expr.clone(),
+                    &abi_member.r#type,
                     abi,
                     db,
                 )?))

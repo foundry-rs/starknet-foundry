@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `u96` values above `2^96 - 1` are now rejected before being serialized into calldata.
 - Double quotes and backslashes inside `ByteArray` values are now escaped when calldata or outputs are shown in Cairo-like form.
+- Struct fields in `--arguments` are now serialized in the order of the struct definition. Previously, fields written in a different order were serialized in the order they were written.
 
 ## [0.65.0] - 2026-11-27
 
