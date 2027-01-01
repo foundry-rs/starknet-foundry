@@ -68,7 +68,7 @@ create-output-dir.workspace = true
 mimalloc.workspace = true
 
 # TODO(#4736): pin salsa-macro-rules to build the project
-salsa-macro-rules = "=0.28.2"
+salsa-macro-rules = "=0.29.0"
 
 [[bin]]
 name = "snforge"
